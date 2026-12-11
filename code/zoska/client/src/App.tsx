@@ -578,54 +578,64 @@ function StanRow({
           {retry ? "Ponów" : "Odśwież"}
         </button>
       </div>
-      {queued ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
-          <Clock size={13} className="mt-0.5 shrink-0 text-[var(--amber)]" aria-hidden />
-          <span>W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}</span>
-        </p>
-      ) : null}
-      {downloading ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
-          <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          <span>
-            Pobieram…{fetchStamp ? ` rozpoczęto ${formatTime(fetchStamp)}` : ""}
-            {fetchElapsedS !== null ? ` · trwa ${fetchElapsedS} s` : ""}
-          </span>
-        </p>
-      ) : null}
-      {saving ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
-          <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          <span>Zapisuję…{saveStartedAt ? ` rozpoczęto ${formatTime(saveStartedAt)}` : ""}</span>
-        </p>
-      ) : null}
-      {partial ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs font-medium leading-relaxed text-[var(--warn)]">
-          <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
-          <span>
-            Pobrano częściowo{stageSummary ? ` · ${stageSummary}` : ""}
-          </span>
-        </p>
-      ) : null}
-      {doneTimingParts ? (
-        <p className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
-          <Clock size={13} className="mt-0.5 shrink-0" aria-hidden />
-          <span className="flex flex-wrap items-baseline gap-x-1.5">
-            {doneTimingParts.map((part, i) => (
-              <span key={part} className="whitespace-nowrap">
-                {i > 0 ? <span className="mr-1.5" aria-hidden>·</span> : null}
-                {part}
-              </span>
-            ))}
-          </span>
-        </p>
-      ) : null}
-      {errored ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs font-medium leading-relaxed text-[var(--warn)]">
-          <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
-          <span>Nie udało się odświeżyć</span>
-        </p>
-      ) : null}
+      {/* Fixed-height status slot: exactly two lines of the status
+          text (text-xs leading-relaxed), reserved in EVERY state —
+          live status, finished timings, or nothing at all. The status
+          variants used to render conditionally with their own heights
+          (0, 1 or 2 lines), so each phase change during the polling
+          cycle shoved the whole message list up or down — the visible
+          "mruganie". With the slot height constant, only the text
+          inside it ever changes. */}
+      <div className="mt-1.5 min-h-10">
+        {queued ? (
+          <p role="status" className="flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+            <Clock size={13} className="mt-0.5 shrink-0 text-[var(--amber)]" aria-hidden />
+            <span>W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}</span>
+          </p>
+        ) : null}
+        {downloading ? (
+          <p role="status" className="flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+            <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+            <span>
+              Pobieram…{fetchStamp ? ` rozpoczęto ${formatTime(fetchStamp)}` : ""}
+              {fetchElapsedS !== null ? ` · trwa ${fetchElapsedS} s` : ""}
+            </span>
+          </p>
+        ) : null}
+        {saving ? (
+          <p role="status" className="flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+            <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+            <span>Zapisuję…{saveStartedAt ? ` rozpoczęto ${formatTime(saveStartedAt)}` : ""}</span>
+          </p>
+        ) : null}
+        {partial ? (
+          <p role="status" className="flex items-start gap-1.5 text-left text-xs font-medium leading-relaxed text-[var(--warn)]">
+            <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
+            <span>
+              Pobrano częściowo{stageSummary ? ` · ${stageSummary}` : ""}
+            </span>
+          </p>
+        ) : null}
+        {doneTimingParts ? (
+          <p className="flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+            <Clock size={13} className="mt-0.5 shrink-0" aria-hidden />
+            <span className="flex flex-wrap items-baseline gap-x-1.5">
+              {doneTimingParts.map((part, i) => (
+                <span key={part} className="whitespace-nowrap">
+                  {i > 0 ? <span className="mr-1.5" aria-hidden>·</span> : null}
+                  {part}
+                </span>
+              ))}
+            </span>
+          </p>
+        ) : null}
+        {errored ? (
+          <p role="status" className="flex items-start gap-1.5 text-left text-xs font-medium leading-relaxed text-[var(--warn)]">
+            <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
+            <span>Nie udało się odświeżyć</span>
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

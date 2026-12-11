@@ -498,30 +498,37 @@ function StanRow({
           {retry ? "Ponów" : "Odśwież"}
         </button>
       </div>
-      {queued ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
-          <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
-          W kolejce{requestedAt ? ` · zgłoszono ${formatCzas(requestedAt)}` : ""}
-        </p>
-      ) : null}
-      {downloading ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
-          <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          Pobieram…{startedLabel ? ` rozpoczęto ${formatCzas(startedLabel)}` : ""}
-        </p>
-      ) : null}
-      {terminal ? (
-        <p role="status" className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
-          {terminal === "wykonane" ? "✓ Wykonano" : "◐ Częściowo"}
-          {completedAt ? ` ${formatCzas(completedAt)}` : ""}
-          {timingsLine(timings)}
-        </p>
-      ) : null}
-      {retry ? (
-        <p role="status" className="mt-1.5 text-sm font-medium leading-relaxed text-[var(--warn)]">
-          ⚠ Błąd{completedAt ? ` ${formatCzas(completedAt)}` : ""}{timingsLine(timings)}
-        </p>
-      ) : null}
+      {/* Slot statusu ma STAŁĄ wysokość (dwie linie text-sm), zarezerwowaną
+          zawsze — także gdy żaden status nie jest pokazywany. Dzięki temu
+          pojawianie się i znikanie linii statusu przy odpytywaniu co 5 s
+          (kolejka → pobieranie → wykonano) nie przesuwa treści poniżej
+          ani o piksel: widok nie podskakuje i nie mruga. */}
+      <div className="mt-1.5 min-h-12">
+        {queued ? (
+          <p role="status" className="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+            <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
+            W kolejce{requestedAt ? ` · zgłoszono ${formatCzas(requestedAt)}` : ""}
+          </p>
+        ) : null}
+        {downloading ? (
+          <p role="status" className="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+            <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+            Pobieram…{startedLabel ? ` rozpoczęto ${formatCzas(startedLabel)}` : ""}
+          </p>
+        ) : null}
+        {terminal ? (
+          <p role="status" className="text-sm leading-relaxed text-[var(--dim)]">
+            {terminal === "wykonane" ? "✓ Wykonano" : "◐ Częściowo"}
+            {completedAt ? ` ${formatCzas(completedAt)}` : ""}
+            {timingsLine(timings)}
+          </p>
+        ) : null}
+        {retry ? (
+          <p role="status" className="text-sm font-medium leading-relaxed text-[var(--warn)]">
+            ⚠ Błąd{completedAt ? ` ${formatCzas(completedAt)}` : ""}{timingsLine(timings)}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -694,12 +694,17 @@ export function App() {
           </p>
         </header>
 
-        {snapshot.isPending ? (
+        {snapshot.isPending && !data ? (
           <p className="flex items-center justify-center gap-2.5 py-10 text-center text-[var(--dim)]">
             <Loader2 size={18} className="animate-spin text-[var(--accent)]" aria-hidden />
             Wczytuję panel Eli…
           </p>
-        ) : snapshot.isError ? (
+          // A failed background poll (the 5 s refetch while work is
+          // pending) must never swap the whole panel for the error card
+          // or the loader: the previous snapshot stays on screen and the
+          // next successful poll quietly replaces it. The full-screen
+          // error shows only when there is no data to show at all.
+        ) : snapshot.isError && !data ? (
           <div className={`${CARD} p-6 text-center`}>
             <p className="font-medium">Nie udało się wczytać danych.</p>
             <p className="mt-1 text-sm text-[var(--dim)]">Sprawdź połączenie i spróbuj ponownie.</p>
@@ -878,8 +883,15 @@ function StanRow({
           {retry ? "Ponów" : "Odśwież"}
         </button>
       </div>
+      {/* Fixed-height status slot: exactly one of the lines below is
+          shown at a time (stage times when idle, progress while a
+          refresh runs, partial/failure notes after it), and the slot
+          keeps the height of two text lines in every state — including
+          the empty one — so the list below never jumps up or down when
+          the 5 s poll flips the status (no flicker, no scroll shift). */}
+      <div className="mt-1.5 min-h-10">
       {!fetching && lastStages !== null ? (
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm tabular-nums text-[var(--dim)]">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm tabular-nums text-[var(--dim)]">
           <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
           <span className="whitespace-nowrap">kolejka {formatDurationMs(lastStages.queueMs)}</span>
           <span aria-hidden>·</span>
@@ -891,13 +903,13 @@ function StanRow({
         </p>
       ) : null}
       {queued ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm text-[var(--dim)]">
+        <p role="status" className="flex items-center gap-2 text-sm text-[var(--dim)]">
           <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
           <span className="min-w-0">W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}</span>
         </p>
       ) : null}
       {downloading && !saving ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm text-[var(--dim)]">
+        <p role="status" className="flex items-center gap-2 text-sm text-[var(--dim)]">
           <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
           <span className="min-w-0">
             Pobieram…{startedLabel ? ` · rozpoczęto ${formatTime(startedLabel)}` : ""}
@@ -906,23 +918,24 @@ function StanRow({
         </p>
       ) : null}
       {saving ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm text-[var(--dim)]">
+        <p role="status" className="flex items-center gap-2 text-sm text-[var(--dim)]">
           <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
           <span className="min-w-0">Zapisuję…{fetchMs !== null ? ` · pobieranie trwało ${formatDurationMs(fetchMs)}` : ""}</span>
         </p>
       ) : null}
       {showPartial ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm font-medium text-[var(--amber)]">
+        <p role="status" className="flex items-center gap-2 text-sm font-medium text-[var(--amber)]">
           <TriangleAlert size={14} className="shrink-0" aria-hidden />
           <span className="min-w-0">Częściowo pobrano{partial?.totalMs != null ? ` · łącznie ${formatDurationMs(partial.totalMs)}` : ""}</span>
         </p>
       ) : null}
       {showFailure ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm font-medium text-[var(--warn)]">
+        <p role="status" className="flex items-center gap-2 text-sm font-medium text-[var(--warn)]">
           <TriangleAlert size={14} className="shrink-0" aria-hidden />
           <span className="min-w-0">Nie udało się odświeżyć</span>
         </p>
       ) : null}
+      </div>
     </div>
   );
 }

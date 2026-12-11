@@ -118,6 +118,11 @@
 - User rule: podczas odświeżania panel nie mruga i nie wraca na Frekwencję — zostaje bieżąca zakładka. Client-only: (1) zapytanie migawki ma `placeholderData: keepPreviousData` — odpytywanie w tle co 5 s nigdy nie pokazuje pustego/ładującego widoku, poprzednie dane zostają do nadejścia nowych; (2) bieżąca zakładka zapisywana w localStorage (`ela-osobisty:active-tab:v1`, ze znacznikiem czasu) i przywracana przy starcie tylko ze świeżego zapisu (<15 min), więc ewentualne przeładowanie widoku w trakcie odświeżania wraca na tę samą zakładkę, a zwykłe otwarcie panelu nadal zaczyna od Frekwencji.
 - Kontrakt serwera, akcje i logika pobierania bez zmian.
 
+## Koniec mrugania przy odświeżaniu (2026-12-11)
+- User rule: panel nie ma mrugać co kilka chwil podczas odświeżania; naprawa oszczędna, bez przebudowy i bez zmian logiki pobierania.
+- Client-only: slot linii statusu w `StanRow` ma stałą zarezerwowaną wysokość (`min-h-10` — miejsce na dwie linijki czasów etapów), więc etapy kolejka → pobieranie → zapisano podmieniają tylko tekst w tym samym miejscu, a treść pod spodem nie skacze przy odpytaniach co 5 s. Wcześniej linia statusu pojawiała się/znikała i zmieniała wysokość (1 vs 2 linijki), co przesuwało cały widok przy każdym odpytaniu.
+- Zweryfikowane jako już obecne i zostawione bez zmian: `placeholderData: keepPreviousData` na zapytaniu migawki (poprzednie dane podczas refetch, brak ekranu ładowania przy odpytywaniu), zapisana zakładka w localStorage, brak kluczy/remountów zależnych od `fetchedAt`, brak warunkowego renderowania od `isFetching`.
+
 ## Badge średniej bez łamania wartości (2026-12-11)
 - User rule (ze screenshota): badge średniej na planie łamał wartość na dwie linijki („2.8" / „8" zamiast „2,88").
 - Client-only: badge w `PlanLessonList` ma stałą szerokość i wysokość (w-14 = 56px, h-8 = 32px, ta sama szerokość kolumny wiersza), `whitespace-nowrap` i `shrink-0` — wartość zawsze w jednej linii, badge wyrównane w pionie jak dotąd. Ten sam `whitespace-nowrap` dopisany do „śr. X,XX" w nagłówku przedmiotu w zakładce Oceny.

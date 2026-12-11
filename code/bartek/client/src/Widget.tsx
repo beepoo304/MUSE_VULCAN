@@ -31,7 +31,7 @@
 
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { widgetId } from "./spaceTarget";
 import { Rows, useWidgetSize, WidgetFrame } from "./widget-kit";
 import type { ListItem } from "./widget-kit";
@@ -221,6 +221,9 @@ export function Widget() {
   const snapshot = useQuery({
     queryKey: ["snapshot"],
     queryFn: () => api.getSnapshot({}),
+    // Keep the previous snapshot on screen during background refetches
+    // so the widget never blanks while polling.
+    placeholderData: keepPreviousData,
     // While a refresh is queued, poll so fresh entry/exit times appear on
     // their own; otherwise check for a newer snapshot once a minute.
     refetchInterval: (query) => (query.state.data?.refreshPending ? 5000 : 60000),

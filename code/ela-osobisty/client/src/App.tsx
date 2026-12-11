@@ -661,39 +661,46 @@ function StanRow({
           {retry ? "Ponów" : "Odśwież"}
         </button>
       </div>
-      {showQueued ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
-          <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
-          {queuedAt ? `W kolejce · zgłoszono ${formatTime(queuedAt)}` : "W kolejce"}
-        </p>
-      ) : null}
-      {downloading ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
-          <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          {startedAtLabel ? `Pobieram… rozpoczęto ${formatTime(startedAtLabel)}` : "Pobieram…"}
-        </p>
-      ) : null}
-      {showFailed ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[var(--warn)]">
-          <TriangleAlert size={14} className="shrink-0" aria-hidden />
-          Nie udało się odświeżyć
-        </p>
-      ) : null}
-      {showPartial ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-sm font-medium leading-snug text-[var(--warn)]">
-          <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
-          <span>
-            Zapisano częściowo{completedAt ? ` ${formatTime(completedAt)}` : ""}
-            {stageSummary ? ` · ${stageSummary}` : ""}
-          </span>
-        </p>
-      ) : null}
-      {showDone && stageSummary ? (
-        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-sm leading-snug text-[var(--dim)]">
-          <Check size={14} className="mt-0.5 shrink-0 text-[var(--mint)]" aria-hidden />
-          <span>Odświeżono · {stageSummary}</span>
-        </p>
-      ) : null}
+      {/* Stała wysokość slotu statusu: miejsce na dwie linijki jest
+          zarezerwowane zawsze — także gdy żaden status się nie pokazuje —
+          więc kolejne etapy odświeżania (kolejka → pobieranie → zapisano)
+          podmieniają tylko tekst, a treść pod spodem nie skacze przy
+          każdym odpytaniu co 5 s (koniec „mrugania"). */}
+      <div className="mt-1.5 min-h-10">
+        {showQueued ? (
+          <p role="status" className="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+            <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
+            {queuedAt ? `W kolejce · zgłoszono ${formatTime(queuedAt)}` : "W kolejce"}
+          </p>
+        ) : null}
+        {downloading ? (
+          <p role="status" className="flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+            <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+            {startedAtLabel ? `Pobieram… rozpoczęto ${formatTime(startedAtLabel)}` : "Pobieram…"}
+          </p>
+        ) : null}
+        {showFailed ? (
+          <p role="status" className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[var(--warn)]">
+            <TriangleAlert size={14} className="shrink-0" aria-hidden />
+            Nie udało się odświeżyć
+          </p>
+        ) : null}
+        {showPartial ? (
+          <p role="status" className="flex items-start gap-1.5 text-sm font-medium leading-snug text-[var(--warn)]">
+            <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <span>
+              Zapisano częściowo{completedAt ? ` ${formatTime(completedAt)}` : ""}
+              {stageSummary ? ` · ${stageSummary}` : ""}
+            </span>
+          </p>
+        ) : null}
+        {showDone && stageSummary ? (
+          <p role="status" className="flex items-start gap-1.5 text-sm leading-snug text-[var(--dim)]">
+            <Check size={14} className="mt-0.5 shrink-0 text-[var(--mint)]" aria-hidden />
+            <span>Odświeżono · {stageSummary}</span>
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

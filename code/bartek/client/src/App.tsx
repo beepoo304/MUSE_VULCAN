@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
@@ -102,6 +102,11 @@ export function App() {
   const snapshot = useQuery({
     queryKey: ["snapshot"],
     queryFn: () => api.getSnapshot({}),
+    // Keep the previous snapshot on screen during every background
+    // refetch (the 5 s polling below): the view never blanks, unmounts
+    // or loses the open tab/scroll position while new data loads — it
+    // just swaps content in place when the save lands.
+    placeholderData: keepPreviousData,
     // While an immediate refresh task is running (it brings the
     // headers-only list and the entry/exit register) or a message body
     // fetch is still outstanding, poll every few seconds so fresh
@@ -136,6 +141,7 @@ export function App() {
   const outbox = useQuery({
     queryKey: ["outbox"],
     queryFn: () => api.listOutbox({}),
+    placeholderData: keepPreviousData,
     // While a reply is on its way (its send task started the moment
     // „Wyślij” was clicked), poll every few seconds so its status flips
     // to „Wysłana” on its own once the task reports it sent.
@@ -147,6 +153,7 @@ export function App() {
   const trash = useQuery({
     queryKey: ["trash"],
     queryFn: () => api.listTrash({}),
+    placeholderData: keepPreviousData,
     // While a deletion is on its way to eduVulcan (its task started the
     // moment the message was deleted), poll every few seconds so the
     // trash status flips to „Usunięta w eduVulcan” on its own.
@@ -184,7 +191,7 @@ export function App() {
           </p>
         </header>
 
-        {snapshot.isPending && <p className="py-10 text-center text-sm text-[var(--dim)]">Ładowanie…</p>}
+        {snapshot.isPending && !data && <p className="py-10 text-center text-sm text-[var(--dim)]">Ładowanie…</p>}
 
         {snapshot.isError && (
           <div className="mt-6 rounded-[var(--radius)] bg-[var(--surface)] p-5">
@@ -526,8 +533,13 @@ function InboxRefresh({
           <RefreshCw className={`h-4 w-4 ${fetching || sending ? "animate-spin" : ""}`} aria-hidden />
           {pending ? "Ponów" : "Odśwież"}
         </button>
+        {/* Fixed two-line height: the status text changes as a refresh
+            progresses (queue → fetching → done, with growing durations),
+            and a line that grows/shrinks would shove the whole list up
+            and down — the visible „blink” during polling. The reserved
+            height keeps everything below perfectly still. */}
         <p
-          className={`min-w-0 text-sm ${stale || refreshStatus === "błąd" ? "font-medium text-[var(--warn)]" : "text-[var(--dim)]"}`}
+          className={`flex min-h-10 min-w-0 flex-1 items-center text-sm ${stale || refreshStatus === "błąd" ? "font-medium text-[var(--warn)]" : "text-[var(--dim)]"}`}
           role="status"
         >
           {line}
@@ -543,8 +555,8 @@ function MessageList({ messages, onOpen }: { messages: Message[]; onOpen: (m: Me
   }
   return (
     <ul className="mt-4 space-y-2">
-      {messages.map((m, i) => (
-        <li key={`${m.date}-${m.subject}-${i}`}>
+      {messages.map((m) => (
+        <li key={messageRef(m)}>
           <button
             type="button"
             onClick={() => onOpen(m)}
@@ -598,7 +610,9 @@ function DeletionStatusChip({ status }: { status: TrashItem["status"] }) {
 
 function TrashList({ messages, isPending }: { messages: TrashItem[]; isPending: boolean }) {
   const [openId, setOpenId] = useState<number | null>(null);
-  if (isPending) {
+  // Loading text only on the very first load — during the background
+  // polling the previous list stays on screen (keepPreviousData).
+  if (isPending && messages.length === 0) {
     return <p className="py-8 text-center text-sm text-[var(--dim)]">Wczytuję kosz…</p>;
   }
   if (messages.length === 0) {
@@ -1009,7 +1023,9 @@ function Outbox({ replies, isPending }: { replies: ReplyDraft[]; isPending: bool
     },
   });
 
-  if (isPending) {
+  // Loading text only on the very first load — during the background
+  // polling the previous list stays on screen (keepPreviousData).
+  if (isPending && replies.length === 0) {
     return <p className="py-8 text-center text-sm text-[var(--dim)]">Wczytuję skrzynkę…</p>;
   }
   if (replies.length === 0) {

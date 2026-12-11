@@ -95,3 +95,9 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Bartek, Ela, Zośka, Ela osobisty, Zofia osobisty: linia statusu odświeżania ma stałą, zawsze zarezerwowaną wysokość (slot na dwie linie), więc zmiany faz (kolejka/pobieranie/zapis/wykonano) nie przesuwają treści przy odpytywaniu co 5 s.
 - Poprzednie dane zostają na ekranie podczas refetch (`placeholderData: keepPreviousData`); ekran ładowania/błędu tylko przy braku danych; zakładka zapamiętywana, brak remountu zależnego od `fetchedAt`.
 - Bez zmian logiki pobierania. Tylko prywatne repo.
+
+## 2026-12-11 — pełna synchronizacja kodu 5 paneli
+
+- Zsynchronizowano aktualny kod wszystkich 5 paneli do `code/` (klient, serwer, migracje, DATA-PLAN), w tym poprawkę mrugania.
+- Bez haseł, kluczy uczniów (placeholder `{{KLUCZ_UCZNIA}}`), baz `app.db`, buildów i `node_modules`.
+- Gotowe do odtworzenia 1:1 na telefonie Eli (panel `Ela osobisty`, tylko odczyt).
