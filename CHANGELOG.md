@@ -51,3 +51,8 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Wszystkie profile: tylko nowe/zmienione dane.
 - Wiadomości z treścią nieotwierane ponownie.
 - Średnie z eduVulcan, nie liczone.
+
+## 2026-12-11 — wiadomości: treść tylko na żądanie
+
+- We wszystkich panelach odświeżanie pobiera tylko nagłówki/listę wiadomości, bez treści; zastępuje to wcześniejszy zapis o pobieraniu treści wszystkich wiadomości przy odświeżeniu.
+- Treść wiadomości pobiera się dopiero na żądanie, ikonką odśwież w widoku pojedynczej wiadomości.
