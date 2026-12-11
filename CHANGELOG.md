@@ -46,3 +46,8 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Monitoring zaczyna przebieg od kolejek na żądanie; przy oczekującym żądaniu obsługuje tylko je i pomija rutynę.
 - Rutyna tylko dla sprawdzeń po terminie, jedno krótkie zadanie przeglądarki, ponowne sprawdzenie kolejek przed kolejnym krokiem.
 - Zadania na żądanie oznaczone PRIORYTET; panel pokazuje „W kolejce” vs „Pobieram z eduVulcan…”.
+
+## 2026-12-11 — odświeżanie przyrostowe
+- Wszystkie profile: tylko nowe/zmienione dane.
+- Wiadomości z treścią nieotwierane ponownie.
+- Średnie z eduVulcan, nie liczone.

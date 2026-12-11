@@ -104,3 +104,10 @@ Regulamin eduVULCAN ogranicza automatyczne pobieranie; automatyzacja na odpowied
 ## Historia zmian
 
 Pełna historia po polsku: [`CHANGELOG.md`](CHANGELOG.md).
+
+## Odświeżanie przyrostowe i średnie (2026-12-11)
+
+- Wszystkie profile: rodzicielskie i osobiste.
+- Porównanie z migawką, tylko nowe/zmienione dane.
+- Wiadomości z treścią nieotwierane ponownie.
+- Średnie pobierane z eduVulcan, nie liczone przez agenta.
