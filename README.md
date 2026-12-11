@@ -4,6 +4,16 @@ Prywatna, szczegółowa instrukcja dla agenta Muse na nowym telefonie. Odtwórz 
 
 **Bez sekretów:** w repo nie ma haseł, loginów, kluczy uczniów ani identyfikatorów skrzynek. Login eduVulcan użytkownik zapisuje wyłącznie w Secure Vault swojego Muse. Nigdy nie proś o hasło w czacie. Klucze uczniów trzymaj wyłącznie po stronie serwera panelu, nigdy w UI ani repo.
 
+## ⚠️ WYMAGANE przy instalacji: klucze uczniów
+
+**Sam login z Secure Vault NIE wystarczy.** Każdy panel dziecka wymaga **jego własnego klucza ucznia (`pupilKey`) z eduVulcan** — osobno Bartek, osobno Ela, osobno Zośka (także panele osobiste). Bez klucza panel nie pobierze danych dziecka; komunikat o wymaganym zalogowaniu/braku danych może oznaczać właśnie brak klucza, a nie błąd logowania.
+
+Agent instalujący panele **musi** przy instalacji:
+
+1. Ustalić klucz każdego dziecka z zalogowanej sesji eduVulcan (np. `api/Context`) albo poprosić o niego użytkownika.
+2. Wpisać klucz **wyłącznie po stronie serwera** danego panelu, zastępując placeholder `{{KLUCZ_UCZNIA}}` (w `code/*/server/src/actions.ts`).
+3. **Nigdy** nie wpisywać kluczy do tego repo, do UI panelu ani do pamięci długoterminowej i nie commitować ich na GitHub.
+
 ## Kto co dostaje
 
 - **Anna (mama) i Paweł (tata):** panele rodzicielskie `Bartek`, `Ela`, `Zośka`.
