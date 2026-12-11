@@ -129,12 +129,22 @@ type DeletionItem = {
 type RefreshItem = {
   id: number;
   createdAt: string;
-  status: "oczekuje" | "w_trakcie" | "wykonane" | "blad";
+  status: "oczekuje" | "w_trakcie" | "wykonane" | "czesciowo" | "blad";
   error: string;
   // Last change of the request row (queued → started → done): the
   // 10-minute hung threshold is measured from here, not from creation.
   updatedAt: string;
   completedAt: string | null;
+  // Stage ("kolejka" | "pobieranie" | "zapis" | "koniec"), its
+  // timestamps and the durations the server computed from them.
+  stage: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  queueMs: number | null;
+  fetchMs: number | null;
+  saveMs: number | null;
+  totalMs: number | null;
+  sections: string;
 };
 
 type TabId = "wiadomosci" | "plan" | "frekwencja" | "oceny" | "zadania";
@@ -422,18 +432,35 @@ function adaptRefreshRequests(raw: RawRefreshRequests | undefined): RefreshItem[
     status:
       r.status === "wykonana"
         ? "wykonane"
-        : r.status === "błąd"
-          ? "blad"
-          : r.status === "w trakcie"
-            ? "w_trakcie"
-            : "oczekuje",
+        : r.status === "częściowo"
+          ? "czesciowo"
+          : r.status === "błąd"
+            ? "blad"
+            : r.status === "w trakcie"
+              ? "w_trakcie"
+              : "oczekuje",
     error: "",
     updatedAt: r.updatedAt,
     // When the request left the pending state (done or failed) — the
     // panel compares it with the snapshot time to tell whether the last
     // refresh attempt actually delivered data.
     completedAt: r.status === "oczekuje" || r.status === "w trakcie" ? null : r.updatedAt,
+    stage: r.stage,
+    startedAt: r.startedAt,
+    finishedAt: r.finishedAt,
+    queueMs: r.queueMs,
+    fetchMs: r.fetchMs,
+    saveMs: r.saveMs,
+    totalMs: r.totalMs,
+    sections: r.sections,
   }));
+}
+
+// One-line duration for the refresh status: "12 s" / "1 min 5 s".
+function formatDurationMs(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  if (totalSec < 60) return `${totalSec} s`;
+  return `${Math.floor(totalSec / 60)} min ${totalSec % 60} s`;
 }
 
 // --- app shell ------------------------------------------------------------
@@ -510,6 +537,24 @@ export function App() {
     pendingRefresh === null &&
     latestFailedAt !== null &&
     (snapshotFetchedAt === null || latestFailedAt > snapshotFetchedAt);
+  // The newest refresh ended partial (90 s fetch limit): the partial
+  // save updated the snapshot, but the status line still says so, with
+  // the total time, until a later refresh completes fully.
+  const lastRefreshPartial =
+    pendingRefresh === null && latestRefresh !== null && latestRefresh.status === "czesciowo"
+      ? latestRefresh
+      : null;
+  // Total time of the newest fully completed refresh, shown in the
+  // „Pobrano” line while it still describes that refresh's snapshot.
+  const lastRefreshTotalMs =
+    latestRefresh !== null &&
+    latestRefresh.status === "wykonane" &&
+    latestRefresh.totalMs !== null &&
+    latestRefresh.finishedAt !== null &&
+    snapshotFetchedAt !== null &&
+    Math.abs(new Date(latestRefresh.finishedAt).getTime() - new Date(snapshotFetchedAt).getTime()) < 10000
+      ? latestRefresh.totalMs
+      : null;
   // Any queued work (refresh, body fetch, reply, excuse, deletion) is now
   // executed right away by an agent task started at click time; while any
   // of it is still pending, the panel polls so the result appears on its
@@ -676,10 +721,20 @@ export function App() {
                   pending: pendingRefresh !== null,
                   stale: refreshStale,
                   requestedAt: pendingRefresh?.createdAt ?? null,
-                  startedAt: refreshStarted && pendingRefresh ? pendingRefresh.updatedAt : null,
+                  startedAt:
+                    refreshStarted && pendingRefresh
+                      ? (pendingRefresh.startedAt ?? pendingRefresh.updatedAt)
+                      : null,
                   phase: refreshStarted ? "pobieranie" : refreshQueued ? "kolejka" : "brak",
+                  stage: pendingRefresh?.stage ?? "kolejka",
+                  fetchMs: pendingRefresh?.fetchMs ?? null,
                   sending: requestRefresh.isPending,
                   failed: requestRefresh.isError || lastRefreshFailed,
+                  partial:
+                    lastRefreshPartial !== null
+                      ? { totalMs: lastRefreshPartial.totalMs, sections: lastRefreshPartial.sections }
+                      : null,
+                  lastTotalMs: lastRefreshTotalMs,
                   onRefresh: () => requestRefresh.mutate(),
                 }}
               />
@@ -723,8 +778,17 @@ type RefreshControls = {
   requestedAt: string | null;
   startedAt: string | null;
   phase: "brak" | "kolejka" | "pobieranie";
+  // Stage reported by the worker and timed in code on the server:
+  // "kolejka" | "pobieranie" | "zapis"; fetchMs is the finished fetch
+  // stage's measured duration.
+  stage: string;
+  fetchMs: number | null;
   sending: boolean;
   failed: boolean;
+  // Newest refresh ended partial (fetch limit): total time + sections.
+  partial: { totalMs: number | null; sections: string } | null;
+  // Total time of the newest completed refresh, for the „Pobrano” line.
+  lastTotalMs: number | null;
   onRefresh: () => void;
 };
 
@@ -735,21 +799,30 @@ function StanRow({
   requestedAt,
   startedAt,
   phase,
+  stage,
+  fetchMs,
   sending,
   failed,
+  partial,
+  lastTotalMs,
   onRefresh,
 }: RefreshControls) {
   const fetching = (pending || sending) && !stale;
   const downloading = fetching && phase === "pobieranie";
+  const saving = downloading && stage === "zapis";
   const queued = fetching && !downloading;
   const showFailure = !fetching && (stale || failed);
+  const showPartial = !fetching && !showFailure && partial !== null;
   const retry = stale || failed;
   const startedLabel = startedAt ?? requestedAt;
+  const elapsedMs =
+    downloading && startedAt ? Math.max(0, Date.now() - new Date(startedAt).getTime()) : null;
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
         <p className="whitespace-nowrap text-sm text-[var(--dim)]">
           {fetchedAt ? `Pobrano: ${formatStan(fetchedAt)}` : "Brak danych"}
+          {!fetching && lastTotalMs !== null ? ` · trwało ${formatDurationMs(lastTotalMs)}` : ""}
         </p>
         <button
           type="button"
@@ -768,10 +841,23 @@ function StanRow({
           W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}
         </p>
       ) : null}
-      {downloading ? (
+      {downloading && !saving ? (
         <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
           <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
           Pobieram…{startedLabel ? ` · rozpoczęto ${formatTime(startedLabel)}` : ""}
+          {elapsedMs !== null ? ` · trwa ${formatDurationMs(elapsedMs)}` : ""}
+        </p>
+      ) : null}
+      {saving ? (
+        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+          <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+          Zapisuję…{fetchMs !== null ? ` · pobieranie trwało ${formatDurationMs(fetchMs)}` : ""}
+        </p>
+      ) : null}
+      {showPartial ? (
+        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[var(--amber)]">
+          <TriangleAlert size={14} className="shrink-0" aria-hidden />
+          Częściowo pobrano{partial?.totalMs != null ? ` · łącznie ${formatDurationMs(partial.totalMs)}` : ""}
         </p>
       ) : null}
       {showFailure ? (
@@ -2156,7 +2242,7 @@ function PlanLessonList({
             {avg !== undefined ? (
               <span
                 aria-label={`Średnia ${avg}`}
-                className="mt-0.5 w-12 shrink-0 rounded px-1.5 py-1 text-center text-xs font-bold leading-none text-[#0b1424]"
+                className="flex h-8 w-14 shrink-0 items-center justify-center self-center whitespace-nowrap rounded px-1 text-center text-sm font-bold leading-none text-[#0b1424]"
                 style={{ backgroundColor: avgTone(avg) }}
               >
                 {avg}

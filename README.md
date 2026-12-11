@@ -151,3 +151,13 @@ Konfiguracja rodzinna w kodzie zostaje: imiona, klasy/grupa, tenant `katowice`, 
 - Panele szkolne identyczne: przycisk tekstowy „↻ Odśwież”, „Pobrano: data godzina” w jednej linii, status max 2 krótkie linie, bez akapitów.
 - Diagnoza 2–3 min: klikanie po widokach UI sekcja po sekcji + jedna wspólna przeglądarka/kolejka + pobieranie wszystkich sekcji mimo samych nagłówków.
 - Szybka ścieżka, cel <30 s: wywołania API w zalogowanej sesji (fetch + anty-CSRF), równolegle, sekcje świeże <30 min pomijane, nagłówki + frekwencja dziś, jeden zapis migawki na końcu. Czasu <30 s nie zmierzono end-to-end — do weryfikacji na żywym odświeżeniu.
+
+## Kolejka odświeżania, pomiary i zapis częściowy (2026-12-11)
+
+- Wszystkie profile: jedno aktywne żądanie odświeżania (single-flight, dedupe). Ponowne kliknięcie zwraca to samo żądanie.
+- Stany w kodzie i bazie: w kolejce → w trakcie → wykonane / częściowe / błąd, ze znacznikami czasu etapów.
+- Pomiary etapów liczone w kodzie: kolejka, pobieranie, zapis, łącznie. Zadanie raportuje etapy akcjami `markRefreshStage`/`refreshHeartbeat`/`reportRefreshStage` (nazwy zależne od panelu). Status panelu: 1 krótka linia z czasami.
+- Zapis częściowy w kodzie: `savePartialSnapshot` scala tylko pobrane sekcje z migawką i nie kasuje reszty. Limit pobierania 90 s: po przekroczeniu zadanie zapisuje częściowy wynik, status „częściowe”, zamiast wisieć. Watchdog/heartbeat w kodzie zamyka przekroczone pobieranie jako częściowe.
+- Pierwszeństwo: zadanie na żądanie startuje od razu po kliknięciu (PRIORYTET). `spawnTask` nie ma opcji priorytetu i nie wywłaszcza trwającego zadania; rzeczywiste pierwszeństwo działa przez ustępowanie monitoringu: monitoring najpierw sprawdza kolejki, przy oczekującym/w trakcie żądaniu obsługuje tylko je i pomija rutynę w całości, rutyna to jedno krótkie zadanie (<5 min) tylko po terminie.
+- Badge średniej na planie lekcji: stała szerokość, `nowrap`, wartość zawsze w jednej linii (np. 2.88), wyrównanie w pionie; lekcje bez średniej mają pusty slot tej samej szerokości.
+- Zmierzony przykład (Zośka, prawdziwe odświeżenie przed naprawą limitu): kolejka 7,7 s, pobieranie 182,9 s, łącznie 190,6 s. Po naprawie pobieranie jest ucinane limitem 90 s zapisem częściowym; czasu <30 s nadal nie zmierzono end-to-end.

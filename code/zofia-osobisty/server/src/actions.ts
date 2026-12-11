@@ -45,7 +45,7 @@
 // shows no average for a subject eduVulcan did not provide one for.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import * as schema from "./schema";
 
 // Server-only pupil identifier for eduVulcan. Do not expose.
@@ -59,6 +59,37 @@ const PUPIL_KEY = "{{KLUCZ_UCZNIA}}";
 // flags it as stale, the panel offers „Ponów”, and a new requestRefresh
 // click supersedes it with a fresh request (new id = new dedupe key).
 const REFRESH_STALE_MS = 10 * 60 * 1000;
+// Hard budget for one on-demand fetch: after ~90 s the task must stop
+// fetching and save what it has via savePartialSnapshot (status
+// "czesciowe") instead of running on. A started request older than
+// this plus grace is treated as stuck and can be superseded.
+const REFRESH_BUDGET_MS = 90 * 1000;
+const REFRESH_STARTED_STALE_MS = REFRESH_BUDGET_MS + 60 * 1000;
+const ACTIVE_REFRESH_STATUSES = ["oczekuje", "w_trakcie"] as const;
+type RefreshStatus = "oczekuje" | "w_trakcie" | "wykonane" | "czesciowe" | "blad";
+const isActiveRefresh = (status: string): boolean =>
+  status === "oczekuje" || status === "w_trakcie";
+function refreshIsStale(
+  r: { status: string; createdAt: Date; startedAt: Date | null },
+  nowMs: number,
+): boolean {
+  if (!isActiveRefresh(r.status)) return false;
+  if (r.startedAt) return nowMs - r.startedAt.getTime() > REFRESH_STARTED_STALE_MS;
+  return nowMs - r.createdAt.getTime() > REFRESH_STALE_MS;
+}
+// Stage timings measured server-side from the queue row timestamps.
+function stageTimings(
+  r: { createdAt: Date; startedAt: Date | null },
+  saveStartedAt: Date,
+  completedAt: Date,
+): { queueMs: number | null; fetchMs: number | null; saveMs: number; totalMs: number } {
+  return {
+    queueMs: r.startedAt ? Math.max(0, r.startedAt.getTime() - r.createdAt.getTime()) : null,
+    fetchMs: r.startedAt ? Math.max(0, saveStartedAt.getTime() - r.startedAt.getTime()) : null,
+    saveMs: Math.max(0, completedAt.getTime() - saveStartedAt.getTime()),
+    totalMs: Math.max(0, completedAt.getTime() - r.createdAt.getTime()),
+  };
+}
 
 const messageSchema = z.object({
   sender: z.string().max(300),
@@ -178,7 +209,22 @@ const getSnapshotResponse = z.object({
   // "brak" = no pending refresh.
   refreshPhase: z.enum(["brak", "kolejka", "pobieranie"]),
   // Status of the latest refresh request, null if never requested.
-  refreshStatus: z.enum(["oczekuje", "wykonane", "blad"]).nullable(),
+  refreshStatus: z
+    .enum(["oczekuje", "w_trakcie", "wykonane", "czesciowe", "blad"])
+    .nullable(),
+  // When the latest refresh finished (ISO), null while active/never.
+  refreshCompletedAt: z.string().nullable(),
+  // Stage timings of the latest refresh in ms (null = not measured yet):
+  // kolejka / pobieranie / zapis / łącznie.
+  refreshTimings: z.object({
+    queueMs: z.number().nullable(),
+    fetchMs: z.number().nullable(),
+    saveMs: z.number().nullable(),
+    totalMs: z.number().nullable(),
+  }),
+  refreshError: z.string(),
+  // Sections saved by a partial save (empty unless czesciowe).
+  refreshPartialSections: z.array(z.string()),
   // Single-message body fetch requests (newest first) — the message
   // view matches its own request here to show „W kolejce” /
   // „Pobieram treść…” / błąd for the on-demand body fetch.
@@ -220,9 +266,14 @@ const refreshRequestItemSchema = z.object({
   id: z.number(),
   createdAt: z.string(),
   startedAt: z.string().nullable(),
-  status: z.enum(["oczekuje", "wykonane", "blad"]),
+  status: z.enum(["oczekuje", "w_trakcie", "wykonane", "czesciowe", "blad"]),
   error: z.string(),
   completedAt: z.string().nullable(),
+  queueMs: z.number().nullable(),
+  fetchMs: z.number().nullable(),
+  saveMs: z.number().nullable(),
+  totalMs: z.number().nullable(),
+  partialSections: z.array(z.string()),
 });
 
 type RefreshRequestItem = z.infer<typeof refreshRequestItemSchema>;
@@ -230,7 +281,10 @@ type RefreshRequestItem = z.infer<typeof refreshRequestItemSchema>;
 const savedBodyResponse = z.object({ ok: z.literal(true), found: z.boolean() });
 type SavedBodyResponse = z.infer<typeof savedBodyResponse>;
 
-const queuedResponse = z.object({ id: z.number(), status: z.literal("oczekuje") });
+const queuedResponse = z.object({
+  id: z.number(),
+  status: z.enum(["oczekuje", "w_trakcie"]),
+});
 type QueuedResponse = z.infer<typeof queuedResponse>;
 
 const okResponse = z.object({ ok: z.literal(true) });
@@ -296,12 +350,12 @@ function refreshTaskMessage(requestId: number): string {
     `PRIORYTET: Natychmiastowe odświeżenie danych Zośki z eduVulcan na żądanie użytkownika (żądanie odświeżenia id=${requestId} w panelu zofia-osobisty). ` +
     COMMON_TASK_RULES +
     ` Kroki: 0) NA SAMYM STARCIE, jako pierwszą czynność, wywołaj markStarted (z pupilKey, kind="refresh", id=${requestId}) — panel zmieni wtedy status z „W kolejce" na „Pobieram…". Nie pomijaj tego kroku. ` +
-    "1) TWARDY LIMIT CZASU: całe zadanie ma się zmieścić w 30 SEKUNDACH. Jedno zadanie przeglądarki, bez kolejnych tur i bez zwłoki: nie analizuj, nie planuj wieloetapowo, nie wracaj po więcej danych. Jeśli coś się nie uda w limicie, zapisz to, co masz, i zakończ (albo oznacz błąd krokiem 6). " +
+    "1) TWARDY LIMIT CZASU ~90 SEKUND od markStarted: jedno zadanie przeglądarki, bez kolejnych tur i bez zwłoki. Jeśli po ~75-90 s nie masz kompletu, PRZERWIJ pobieranie i zapisz to, co masz, przez savePartialSnapshot (z pupilKey, requestId="+requestId+", sections = TYLKO faktycznie pobrane sekcje) — zapis częściowy scala się z migawką i NIE kasuje brakujących sekcji; status zmieni się na częściowe. Nigdy nie zapisuj pustych sekcji jako zastępstwa brakujących. " +
     "2) SZYBKA ŚCIEŻKA — API, NIE KLIKANIE: danych NIE zbieraj klikając po widokach UI jeden po drugim. W zalogowanej sesji eduVulcan wykonaj wywołania API fetch z poziomu strony (z jej nagłówkami anty-CSRF, tak jak robi to sama aplikacja eduVulcan): wiadomości — Odebrane/Skrzynki; uczeń — Context, PlanZajec, Frekwencja, SprawdzianyZadaniaDomowe, Oceny. Wszystkie niezależne wywołania wykonaj RÓWNOLEGLE w JEDNYM skrypcie strony (Promise.all), nie sekwencyjnie. " +
     "3) ZAKRES — TYLKO TO, CO POTRZEBNE: najpierw wywołaj getSnapshot panelu zofia-osobisty. Sekcje świeże w migawce (zapisane mniej niż 30 minut temu: plan lekcji, oceny wraz ze średnimi, zadania i sprawdziany) POMIŃ w całości — przepisz je do zapisywanej migawki bez zmian. Pobierz zawsze tylko: nagłówki wiadomości oraz frekwencję na dziś (wpisy z bieżącego dnia; statystyki tylko, gdy zmieniły się względem migawki). Starszą lub brakującą migawkę uzupełnij pełnym pobraniem brakujących sekcji tą samą szybką ścieżką. " +
     "4) WIADOMOŚCI — TYLKO LISTA, BEZ TREŚCI: wiadomości pobieraj wyłącznie jako listę/nagłówki (nadawca, temat, data, czy przeczytana). NIE otwieraj ŻADNEJ wiadomości i NIE pobieraj treści (body) podczas odświeżania — treść pobiera wyłącznie osobne żądanie z widoku pojedynczej wiadomości (requestMessageBody / saveMessageBody), dopiero po kliknięciu ikonki przez użytkownika. " +
     "5) ŚREDNIE przedmiotów pobierz GOTOWE z eduVulcan (odpowiedź Oceny / kolumna „Średnia”) i zapisz je w polu averages migawki dokładnie tak, jak pokazuje je eduVulcan (np. „45,50”) — NIE licz ich samodzielnie z punktów ani wag. Dotyczy tylko sytuacji, gdy sekcja ocen jest faktycznie pobierana (nie jest świeża w migawce). " +
-    "6) ZAPIS RAZ, NA KOŃCU: zapisz KOMPLETNĄ migawkę (świeże sekcje przepisane bez zmian + nowo pobrane nagłówki i frekwencja — saveSnapshot zastępuje całość, więc nie wolno pominąć żadnej sekcji) JEDNYM wywołaniem saveSnapshot (z pupilKey; pole body zostaw PUSTE przy wszystkich wiadomościach — treści już zapisane w migawce zostaną zachowane przez scalenie po stronie serwera) i NATYCHMIAST ZAKOŃCZ zadanie. Zapis sam oznacza oczekujące żądania odświeżenia jako wykonane. " +
+    "6) ZAPIS RAZ, NA KOŃCU: komplet zapisz JEDNYM wywołaniem saveSnapshot (z pupilKey i requestId="+requestId+"; pole body PUSTE przy wszystkich wiadomościach — treści zachowa scalenie serwera) i NATYCHMIAST ZAKOŃCZ. Niekomplet w limicie ~90 s zapisz przez savePartialSnapshot (krok 1), nie przez saveSnapshot z pustymi sekcjami. Oceny/punkty 0-100 i średnie kopiuj dokładnie z eduVulcan, nigdy nie licz samodzielnie. Panel jest tylko do odczytu: żadnych odpowiedzi, usprawiedliwień ani kasowania. " +
     "7) Sprawdzaj WYŁĄCZNIE Zośkę — nie sprawdzaj innych dzieci (Ela, Bartek) ani ich paneli. " +
     "8) Jeśli pobranie się nie powiedzie, wywołaj markRefreshRequest dla tego żądania ze statusem blad i krótkim opisem błędu."
   );
@@ -380,6 +434,10 @@ function present(
   | "refreshStartedAt"
   | "refreshPhase"
   | "refreshStatus"
+  | "refreshCompletedAt"
+  | "refreshTimings"
+  | "refreshError"
+  | "refreshPartialSections"
   | "bodyRequests"
 > {
   return {
@@ -445,11 +503,10 @@ export const Actions = {
         .from(schema.refreshRequests)
         .orderBy(desc(schema.refreshRequests.id))
         .limit(1);
-      const refreshPending = latestRefresh?.status === "oczekuje";
+      const refreshPending =
+        latestRefresh !== undefined && isActiveRefresh(latestRefresh.status);
       const refreshStale =
-        refreshPending &&
-        latestRefresh !== undefined &&
-        Date.now() - latestRefresh.createdAt.getTime() > REFRESH_STALE_MS;
+        latestRefresh !== undefined && refreshIsStale(latestRefresh, Date.now());
       const refreshRequestedAt = latestRefresh ? latestRefresh.createdAt.toISOString() : null;
       const refreshStartedAt =
         latestRefresh?.startedAt ? latestRefresh.startedAt.toISOString() : null;
@@ -458,7 +515,22 @@ export const Actions = {
         : refreshStartedAt
           ? "pobieranie"
           : "kolejka";
-      const refreshStatus = latestRefresh ? latestRefresh.status : null;
+      const refreshStatus: RefreshStatus | null = latestRefresh
+        ? latestRefresh.status
+        : null;
+      const refreshCompletedAt = latestRefresh?.completedAt
+        ? latestRefresh.completedAt.toISOString()
+        : null;
+      const refreshTimings = {
+        queueMs: latestRefresh?.queueMs ?? null,
+        fetchMs: latestRefresh?.fetchMs ?? null,
+        saveMs: latestRefresh?.saveMs ?? null,
+        totalMs: latestRefresh?.totalMs ?? null,
+      };
+      const refreshError = latestRefresh?.error ?? "";
+      const refreshPartialSections = latestRefresh?.partialSections
+        ? latestRefresh.partialSections.split(",").filter(Boolean)
+        : [];
       const bodyRequestRows = await db
         .select()
         .from(schema.bodyRequests)
@@ -485,6 +557,10 @@ export const Actions = {
           refreshStartedAt,
           refreshPhase,
           refreshStatus,
+          refreshCompletedAt,
+          refreshTimings,
+          refreshError,
+          refreshPartialSections,
           bodyRequests,
           messages: [],
           plan: [],
@@ -511,6 +587,10 @@ export const Actions = {
         refreshStartedAt,
         refreshPhase,
         refreshStatus,
+        refreshCompletedAt,
+        refreshTimings,
+        refreshError,
+        refreshPartialSections,
         bodyRequests,
         ...present(payload),
       };
@@ -523,15 +603,19 @@ export const Actions = {
     request: z.object({
       pupilKey: z.string().min(1).max(200),
       snapshot: snapshotPayloadSchema,
+      // Queue row this save answers (for stage timings); optional for
+      // background monitoring saves.
+      requestId: z.number().int().positive().optional(),
     }),
     response: saveSnapshotResponse,
     async handler(ctx, args): Promise<SaveSnapshotResponse> {
       if (args.pupilKey !== PUPIL_KEY) {
         throw new Error("Nieprawidłowy klucz ucznia — migawka nie została zapisana.");
       }
+      const saveStartedAt = new Date();
       const db = ctx.db<typeof schema>();
       const [prev] = await db.select().from(schema.snapshot).where(eq(schema.snapshot.id, 1));
-      const now = new Date();
+      const now = saveStartedAt;
 
       let diff: Omit<SaveSnapshotResponse, "fetchedAt" | "counts">;
       let next = args.snapshot;
@@ -585,11 +669,24 @@ export const Actions = {
       } else {
         await db.insert(schema.snapshot).values(values);
       }
-      // A fresh snapshot satisfies any pending on-demand refresh.
-      await db
-        .update(schema.refreshRequests)
-        .set({ status: "wykonane", error: "", completedAt: now })
-        .where(eq(schema.refreshRequests.status, "oczekuje"));
+      // A fresh snapshot satisfies any active on-demand refresh, with
+      // server-measured stage timings stored on each queue row.
+      const activeRows = await db
+        .select()
+        .from(schema.refreshRequests)
+        .where(inArray(schema.refreshRequests.status, [...ACTIVE_REFRESH_STATUSES]));
+      const completedAt = new Date();
+      for (const r of activeRows) {
+        await db
+          .update(schema.refreshRequests)
+          .set({
+            status: "wykonane",
+            error: "",
+            completedAt,
+            ...stageTimings(r, saveStartedAt, completedAt),
+          })
+          .where(eq(schema.refreshRequests.id, r.id));
+      }
       // Bodies already stored in the merged snapshot (fetched earlier
       // on demand and preserved by the merge) resolve any matching
       // pending single-message body requests.
@@ -621,22 +718,117 @@ export const Actions = {
     },
   }),
 
+  savePartialSnapshot: defineAction({
+    description:
+      "Merges ONLY the provided sections into Zośka's stored snapshot and marks the refresh request 'czesciowe' with server-measured stage timings (kolejka/pobieranie/zapis/łącznie). Omitted sections are kept exactly as stored — a partial save NEVER clears data. Used when the ~90-second fetch budget runs out: save what was fetched (message headers only, never bodies; grades/points 0-100 and averages verbatim from eduVulcan) instead of failing. Requires Zośka's pupil key.",
+    request: z.object({
+      pupilKey: z.string().min(1).max(200),
+      requestId: z.number().int().positive().optional(),
+      sections: z.object({
+        messages: z.array(messageSchema).max(500).optional(),
+        plan: z.array(planDaySchema).max(14).optional(),
+        attendance: attendanceSchema.optional(),
+        grades: z.array(gradeSchema).max(1000).optional(),
+        tasks: z.array(taskSchema).max(500).optional(),
+        averages: z.array(averageSchema).max(200).optional(),
+      }),
+      error: z.string().max(1000).default(""),
+    }),
+    response: z.object({
+      ok: z.literal(true),
+      status: z.literal("czesciowe"),
+      savedSections: z.array(z.string()),
+      fetchedAt: z.string(),
+    }),
+    async handler(ctx, args) {
+      requirePupilKey(args.pupilKey);
+      const saveStartedAt = new Date();
+      const db = ctx.db<typeof schema>();
+      const [prev] = await db.select().from(schema.snapshot).where(eq(schema.snapshot.id, 1));
+      const before: SnapshotPayload = prev
+        ? snapshotPayloadSchema.parse({
+            messages: JSON.parse(prev.messagesJson),
+            plan: JSON.parse(prev.planJson),
+            attendance: JSON.parse(prev.attendanceJson),
+            grades: JSON.parse(prev.gradesJson),
+            tasks: JSON.parse(prev.tasksJson),
+            averages: JSON.parse(prev.averagesJson),
+          })
+        : { messages: [], plan: [], attendance: emptyAttendance, grades: [], tasks: [], averages: [] };
+      const savedSections = Object.entries(args.sections)
+        .filter(([, v]) => v !== undefined)
+        .map(([k]) => k);
+      // Merge, never clear: omitted sections keep the stored value;
+      // message bodies already stored survive a headers-only section.
+      const next: SnapshotPayload = {
+        messages: args.sections.messages
+          ? mergeMessageBodies(before.messages, args.sections.messages).messages
+          : before.messages,
+        plan: args.sections.plan ?? before.plan,
+        attendance: args.sections.attendance ?? before.attendance,
+        grades: args.sections.grades ?? before.grades,
+        tasks: args.sections.tasks ?? before.tasks,
+        averages: args.sections.averages ?? before.averages,
+      };
+      const values = {
+        id: 1,
+        fetchedAt: saveStartedAt,
+        messagesJson: JSON.stringify(next.messages),
+        planJson: JSON.stringify(next.plan),
+        attendanceJson: JSON.stringify(next.attendance),
+        gradesJson: JSON.stringify(next.grades),
+        tasksJson: JSON.stringify(next.tasks),
+        averagesJson: JSON.stringify(next.averages),
+      };
+      if (prev) {
+        await db.update(schema.snapshot).set(values).where(eq(schema.snapshot.id, 1));
+      } else {
+        await db.insert(schema.snapshot).values(values);
+      }
+      const completedAt = new Date();
+      const activeRows = await db
+        .select()
+        .from(schema.refreshRequests)
+        .where(inArray(schema.refreshRequests.status, [...ACTIVE_REFRESH_STATUSES]));
+      for (const r of activeRows) {
+        if (args.requestId !== undefined && r.id !== args.requestId) continue;
+        await db
+          .update(schema.refreshRequests)
+          .set({
+            status: "czesciowe",
+            error: args.error,
+            completedAt,
+            partialSections: savedSections.join(","),
+            ...stageTimings(r, saveStartedAt, completedAt),
+          })
+          .where(eq(schema.refreshRequests.id, r.id));
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        status: "czesciowe" as const,
+        savedSections,
+        fetchedAt: saveStartedAt.toISOString(),
+      };
+    },
+  }),
+
   requestRefresh: defineAction({
     description:
-      "Starts an on-demand refresh of Zośka's eduVulcan data IMMEDIATELY: queues the refresh request and instantly spawns an agent task (ctx.agent.spawnTask) with a HARD 30-second budget and a fast API path — one browser task, no UI clicking: parallel fetch calls inside the logged-in eduVulcan session (page anti-CSRF headers; wiadomosci Odebrane/Skrzynki, uczen Context/PlanZajec/Frekwencja/SprawdzianyZadaniaDomowe/Oceny). Sections fresh in the snapshot (under 30 minutes: plan, grades, tasks) are skipped entirely; only message headers and today's attendance are always fetched. Messages are fetched as a LIST of headers only (sender, subject, date, read flag); message bodies are NEVER fetched by a refresh, only by the per-message icon request (requestMessageBody); subject averages are taken ready-made from eduVulcan into the snapshot's `averages` (never computed), and bodies already stored are preserved by the server-side merge — then saves the complete merged snapshot ONCE via saveSnapshot and finishes. No duplication: a FRESH pending request (younger than the 10-minute stale threshold) is returned as-is and its task is (re)started single-flight by dedupe key. A STALE pending request (task presumed stuck) is unlocked instead: marked failed ('blad') and replaced by a brand-new request with a new dedupe key, so a 'Ponów' click always starts a genuinely new task. The panel polls for the whole life of a pending refresh and saveSnapshot invalidates its queries, so the view refreshes itself once the snapshot is saved.",
+      "Starts an on-demand refresh of Zośka's eduVulcan data IMMEDIATELY: queues the refresh request and instantly spawns an agent task (ctx.agent.spawnTask) with a HARD ~90-second budget (then savePartialSnapshot) and a fast API path — one browser task, no UI clicking: parallel fetch calls inside the logged-in eduVulcan session (page anti-CSRF headers; wiadomosci Odebrane/Skrzynki, uczen Context/PlanZajec/Frekwencja/SprawdzianyZadaniaDomowe/Oceny). Sections fresh in the snapshot (under 30 minutes: plan, grades, tasks) are skipped entirely; only message headers and today's attendance are always fetched. Messages are fetched as a LIST of headers only (sender, subject, date, read flag); message bodies are NEVER fetched by a refresh, only by the per-message icon request (requestMessageBody); subject averages are taken ready-made from eduVulcan into the snapshot's `averages` (never computed), and bodies already stored are preserved by the server-side merge — then saves the complete merged snapshot ONCE via saveSnapshot and finishes. No duplication: a FRESH pending request (younger than the 10-minute stale threshold) is returned as-is and its task is (re)started single-flight by dedupe key. A STALE pending request (task presumed stuck) is unlocked instead: marked failed ('blad') and replaced by a brand-new request with a new dedupe key, so a 'Ponów' click always starts a genuinely new task. The panel polls for the whole life of a pending refresh and saveSnapshot invalidates its queries, so the view refreshes itself once the snapshot is saved.",
     request: z.object({}),
     response: queuedResponse,
     async handler(ctx): Promise<QueuedResponse> {
       const db = ctx.db<typeof schema>();
+      // Single-flight dedupe: at most one active (oczekuje/w_trakcie)
+      // row; a repeated click returns it and re-spawns by dedupeKey.
       const pendings = await db
         .select()
         .from(schema.refreshRequests)
-        .where(eq(schema.refreshRequests.status, "oczekuje"))
+        .where(inArray(schema.refreshRequests.status, [...ACTIVE_REFRESH_STATUSES]))
         .orderBy(asc(schema.refreshRequests.id));
       const now = new Date();
-      const fresh = pendings.find(
-        (r) => now.getTime() - r.createdAt.getTime() <= REFRESH_STALE_MS,
-      );
+      const fresh = pendings.find((r) => !refreshIsStale(r, now.getTime()));
       // Unlock stuck requests: any pending request that is not the
       // fresh one is marked failed so it stops blocking the panel, and
       // the retry below proceeds with a new request.
@@ -646,8 +838,9 @@ export const Actions = {
           .update(schema.refreshRequests)
           .set({
             status: "blad",
-            error: "Poprzednie pobieranie przekroczyło 10 minut — odblokowane ponownym kliknięciem.",
+            error: "Poprzednie pobieranie przekroczyło limit czasu — odblokowane ponownym kliknięciem.",
             completedAt: now,
+            ...stageTimings(r, now, now),
           })
           .where(eq(schema.refreshRequests.id, r.id));
       }
@@ -663,7 +856,7 @@ export const Actions = {
           `zofia-osobisty-refresh-${fresh.id}`,
         );
         ctx.invalidateQueries();
-        return { id: fresh.id, status: "oczekuje" };
+        return { id: fresh.id, status: fresh.status === "w_trakcie" ? "w_trakcie" : "oczekuje" };
       }
       const [row] = await db
         .insert(schema.refreshRequests)
@@ -683,7 +876,7 @@ export const Actions = {
 
   markStarted: defineAction({
     description:
-      "Marks one on-demand queue item as STARTED (sets startedAt, status stays 'oczekuje'): kind='refresh' for a refresh request, kind='body' for a single-message body fetch request — the only two queues in this read-only panel. The spawned priority task must call this as its very first step, so the panel can distinguish 'W kolejce' (spawned, not yet started, startedAt null) from the in-progress state ('Pobieram z eduVulcan…' / pobieranie treści). Idempotent: only the first call sets startedAt. Requires Zośka's pupil key.",
+      "Marks one on-demand queue item as STARTED (sets startedAt, status becomes 'w_trakcie', queueMs measured): kind='refresh' for a refresh request, kind='body' for a single-message body fetch request — the only two queues in this read-only panel. The spawned priority task must call this as its very first step, so the panel can distinguish 'W kolejce' (spawned, not yet started, startedAt null) from the in-progress state ('Pobieram z eduVulcan…' / pobieranie treści). Idempotent: only the first call sets startedAt. Requires Zośka's pupil key.",
     request: z.object({
       pupilKey: z.string().min(1).max(200),
       kind: z.enum(["refresh", "body"]),
@@ -699,9 +892,14 @@ export const Actions = {
           .from(schema.refreshRequests)
           .where(eq(schema.refreshRequests.id, args.id));
         if (row && row.status === "oczekuje" && !row.startedAt) {
+          const startedAt = new Date();
           await db
             .update(schema.refreshRequests)
-            .set({ startedAt: new Date() })
+            .set({
+              startedAt,
+              status: "w_trakcie",
+              queueMs: Math.max(0, startedAt.getTime() - row.createdAt.getTime()),
+            })
             .where(eq(schema.refreshRequests.id, args.id));
         }
       } else {
@@ -889,7 +1087,7 @@ export const Actions = {
       const rows = await db
         .select()
         .from(schema.refreshRequests)
-        .where(eq(schema.refreshRequests.status, "oczekuje"))
+        .where(inArray(schema.refreshRequests.status, [...ACTIVE_REFRESH_STATUSES]))
         .orderBy(asc(schema.refreshRequests.id))
         .limit(100);
       return {
@@ -901,6 +1099,13 @@ export const Actions = {
             status: r.status,
             error: r.error,
             completedAt: r.completedAt ? r.completedAt.toISOString() : null,
+            queueMs: r.queueMs,
+            fetchMs: r.fetchMs,
+            saveMs: r.saveMs,
+            totalMs: r.totalMs,
+            partialSections: r.partialSections
+              ? r.partialSections.split(",").filter(Boolean)
+              : [],
           }),
         ),
       };
@@ -913,19 +1118,25 @@ export const Actions = {
     request: z.object({
       pupilKey: z.string().min(1).max(200),
       id: z.number().int().positive(),
-      status: z.enum(["wykonane", "blad"]),
+      status: z.enum(["wykonane", "czesciowe", "blad"]),
       error: z.string().max(1000).default(""),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<OkResponse> {
       requirePupilKey(args.pupilKey);
       const db = ctx.db<typeof schema>();
+      const [row] = await db
+        .select()
+        .from(schema.refreshRequests)
+        .where(eq(schema.refreshRequests.id, args.id));
+      const completedAt = new Date();
       await db
         .update(schema.refreshRequests)
         .set({
           status: args.status,
-          error: args.status === "blad" ? args.error : "",
-          completedAt: new Date(),
+          error: args.status === "wykonane" ? "" : args.error,
+          completedAt,
+          ...(row ? stageTimings(row, completedAt, completedAt) : {}),
         })
         .where(eq(schema.refreshRequests.id, args.id));
       ctx.invalidateQueries();

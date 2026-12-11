@@ -4,6 +4,7 @@ import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
   ArrowUpDown,
   CalendarDays,
+  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -64,7 +65,7 @@ type BodyRequestState = {
   sender: string;
   subject: string;
   date: string;
-  status: "oczekuje" | "pobrana" | "blad";
+  status: "oczekuje" | "w_trakcie" | "pobrana" | "blad";
   requestedAt: string;
   startedAt: string | null;
   stale: boolean;
@@ -82,7 +83,17 @@ type Snapshot = {
   refreshRequestedAt: string | null;
   refreshStartedAt: string | null;
   refreshPhase: "brak" | "kolejka" | "pobieranie";
-  refreshStatus: "oczekuje" | "wykonane" | "blad" | null;
+  // oczekuje = w kolejce, w_trakcie = pobieranie, wykonane /
+  // czesciowe (zapis częściowy po limicie ~90 s) / blad.
+  refreshStatus: "oczekuje" | "w_trakcie" | "wykonane" | "czesciowe" | "blad" | null;
+  refreshCompletedAt: string | null;
+  refreshTimings: {
+    queueMs: number | null;
+    fetchMs: number | null;
+    saveMs: number | null;
+    totalMs: number | null;
+  };
+  refreshPartialSections: string;
   messages: Message[];
   plan: PlanDay[];
   attendance: { stats: { label: string; value: string }[]; entries: AttendanceEntry[] };
@@ -253,6 +264,9 @@ function adaptSnapshot(raw: RawSnapshot): Snapshot {
     refreshStartedAt: raw.refreshStartedAt,
     refreshPhase: raw.refreshPhase,
     refreshStatus: raw.refreshStatus,
+    refreshCompletedAt: raw.refreshCompletedAt,
+    refreshTimings: raw.refreshTimings,
+    refreshPartialSections: raw.refreshPartialSections,
     bodyRequests: raw.bodyRequests,
     messages: raw.messages.map((m) => ({
       sender: m.sender,
@@ -329,7 +343,7 @@ export function App() {
     refetchInterval: (query) => {
       const d = query.state.data;
       if (!d) return false;
-      return d.refreshPending || d.bodyRequests.some((r) => r.status === "oczekuje")
+      return d.refreshPending || d.bodyRequests.some((r) => r.status === "oczekuje" || r.status === "w_trakcie")
         ? 5000
         : false;
     },
@@ -476,6 +490,10 @@ export function App() {
               sending={requestRefresh.isPending}
               sendingAt={refreshClickedAt}
               failed={requestRefresh.isError || data.refreshStatus === "blad"}
+              partial={data.refreshStatus === "czesciowe" && !data.refreshPending}
+              done={data.refreshStatus === "wykonane" && !data.refreshPending}
+              completedAt={data.refreshCompletedAt}
+              timings={data.refreshTimings}
               onRefresh={() => {
                 setRefreshClickedAt(new Date().toISOString());
                 requestRefresh.mutate();
@@ -507,11 +525,20 @@ export function App() {
 // "Pobrano: dd.MM.yyyy HH:mm" (never wrapped) on the left and the text
 // button "↻ Odśwież" on the right. Below it, at most ONE short status
 // line — "◷ W kolejce · zgłoszono HH:MM", "⟳ Pobieram… rozpoczęto
-// HH:MM" or, after a hang/failure, "⚠ Nie udało się odświeżyć" with
-// the button switched to "↻ Ponów" in the same place. No explanatory
-// paragraphs. The status shows from the click itself: while the
-// request mutation is still in flight, the queued line already renders
-// with the click time as "zgłoszono".
+// HH:MM", after a hang/failure "⚠ Nie udało się odświeżyć" with the
+// button switched to "↻ Ponów" in the same place, after a partial
+// save "⚠ Częściowo …", and after a full refresh one line with the
+// measured stage times in a compact form that must fit ONE line on a
+// phone even in the longest case (partial + all four measurements):
+// "125s · kol. 8s · pob. 110s · zap. 3s" at 11px, nowrap. No
+// explanatory paragraphs. The status shows
+// from the click itself: while the request mutation is still in
+// flight, the queued line already renders with the click time as
+// "zgłoszono".
+function fmtStageSecs(ms: number | null): string | null {
+  return ms === null ? null : `${Math.max(0, Math.round(ms / 1000))}s`;
+}
+
 function StanRow({
   fetchedAt,
   pending,
@@ -522,6 +549,10 @@ function StanRow({
   sending,
   sendingAt,
   failed,
+  partial,
+  done,
+  completedAt,
+  timings,
   onRefresh,
 }: {
   fetchedAt: string | null;
@@ -533,6 +564,15 @@ function StanRow({
   sending: boolean;
   sendingAt: string | null;
   failed: boolean;
+  partial: boolean;
+  done: boolean;
+  completedAt: string | null;
+  timings: {
+    queueMs: number | null;
+    fetchMs: number | null;
+    saveMs: number | null;
+    totalMs: number | null;
+  };
   onRefresh: () => void;
 }) {
   const fetching = pending && !stale;
@@ -541,8 +581,22 @@ function StanRow({
   const showQueued = queued || (sending && !downloading && !stale);
   const retry = stale || (failed && !pending);
   const showFailed = retry && !showQueued && !downloading;
+  const showPartial = partial && !showQueued && !downloading && !showFailed;
+  const showDone =
+    done && !sending && !showQueued && !downloading && !showFailed && !showPartial;
   const queuedAt = requestedAt ?? (showQueued ? sendingAt : null);
   const startedAtLabel = startedAt ?? requestedAt;
+  // One-line stage summary, deliberately terse so the longest case
+  // (partial save + all four measurements) still fits one phone-width
+  // line: „125s · kol. 8s · pob. 110s · zap. 3s" — total first, then
+  // kolejka / pobieranie / zapis; only the stages actually measured.
+  const stageParts = [
+    timings.totalMs !== null ? fmtStageSecs(timings.totalMs) : null,
+    timings.queueMs !== null ? `kol. ${fmtStageSecs(timings.queueMs)}` : null,
+    timings.fetchMs !== null ? `pob. ${fmtStageSecs(timings.fetchMs)}` : null,
+    timings.saveMs !== null ? `zap. ${fmtStageSecs(timings.saveMs)}` : null,
+  ].filter((p): p is string => p !== null);
+  const stageSummary = stageParts.join(" · ");
   return (
     <div className="pb-4">
       <div className="flex items-center justify-between gap-3">
@@ -580,6 +634,21 @@ function StanRow({
         <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[var(--warn)]">
           <TriangleAlert size={14} className="shrink-0" aria-hidden />
           Nie udało się odświeżyć
+        </p>
+      ) : null}
+      {showPartial ? (
+        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-[var(--warn)]">
+          <TriangleAlert size={12} className="shrink-0" aria-hidden />
+          <span className="truncate">
+            Częściowo{completedAt ? ` ${formatTime(completedAt)}` : ""}
+            {stageSummary ? ` · ${stageSummary}` : ""}
+          </span>
+        </p>
+      ) : null}
+      {showDone && stageSummary ? (
+        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--dim)]">
+          <Check size={12} className="shrink-0 text-[var(--mint)]" aria-hidden />
+          <span className="truncate">Odświeżono · {stageSummary}</span>
         </p>
       ) : null}
     </div>
@@ -775,10 +844,10 @@ function MessageDetail({
   // odświeżania panelu: krótkie linie, data w osobnej linii. Treść nie
   // jest pobierana sama: dopiero kliknięcie ikony ją zamawia.
   const bodyStartedAt = bodyState?.startedAt ?? null;
-  const pendingBody = bodyState?.status === "oczekuje" && bodyState?.stale === false;
+  const pendingBody = (bodyState?.status === "oczekuje" || bodyState?.status === "w_trakcie") && bodyState?.stale === false;
   const fetchingBody = pendingBody && bodyStartedAt !== null;
   const showQueuedBody = (pendingBody && !fetchingBody) || (requesting && !fetchingBody);
-  const staleBody = bodyState?.status === "oczekuje" && bodyState?.stale === true;
+  const staleBody = (bodyState?.status === "oczekuje" || bodyState?.status === "w_trakcie") && bodyState?.stale === true;
   const failedBody = bodyState?.status === "blad" || requestFailed;
   const bodyRetry = staleBody || failedBody;
   const bodyBusy = showQueuedBody || fetchingBody;
@@ -1409,11 +1478,11 @@ function PlanSection({
                       </p>
                     ) : null}
                   </div>
-                  <span className="flex w-12 shrink-0 justify-end" aria-hidden={subjectAvg === null}>
+                  <span className="flex w-14 shrink-0 justify-end" aria-hidden={subjectAvg === null}>
                     {subjectAvg !== null ? (
                       <span
                         aria-label={`Średnia z przedmiotu ${lesson.subject}: ${formatAvg(subjectAvg)}`}
-                        className="inline-flex min-w-11 items-center justify-center rounded-[8px] px-1.5 py-1 text-sm font-bold tabular-nums"
+                        className="inline-flex h-8 w-14 shrink-0 items-center justify-center whitespace-nowrap rounded-[8px] text-sm font-bold tabular-nums"
                         style={
                           isCurrent
                             ? { backgroundColor: "rgba(255,255,255,0.25)", color: "#FFFFFF" }
@@ -2139,7 +2208,7 @@ function GradesSection({
           <div className="flex items-baseline justify-between gap-3 bg-[var(--surface-soft)] px-4 py-2.5">
             <h3 className="text-sm font-semibold">{subject}</h3>
             {avg !== null ? (
-              <span className="shrink-0 text-sm font-semibold text-[var(--accent)]">śr. {formatAvg(avg)}</span>
+              <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-[var(--accent)]">śr. {formatAvg(avg)}</span>
             ) : null}
           </div>
           {!detailed ? (

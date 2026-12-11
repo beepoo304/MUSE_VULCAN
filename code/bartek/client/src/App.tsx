@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
-  AlertCircle,
   ArrowLeft,
-  CheckCircle2,
   Clock3,
   DoorOpen,
   LogIn,
@@ -118,6 +116,16 @@ export function App() {
       // panel used to stop polling once a refresh was flagged stale,
       // which left the spinner hanging even after the data had landed.)
       if (d.refreshPending) return 5000;
+      // A refresh the code closed as „częściowo” at the 90 s fetch limit
+      // can still be completed by its task's late full save — keep
+      // polling briefly so that save lands in the view on its own.
+      if (
+        d.refreshStatus === "częściowo" &&
+        d.refreshFinishedAt &&
+        Date.now() - new Date(d.refreshFinishedAt).getTime() < 120_000
+      ) {
+        return 5000;
+      }
       return d.messages.some(
         (m) => !m.body && (m.bodyStatus === "oczekuje" || m.bodyStatus === "w trakcie"),
       )
@@ -324,6 +332,8 @@ export function App() {
                         phase={data.refreshPhase}
                         stale={data.refreshStale}
                         fetchedAt={data.fetchedAt}
+                        refreshStatus={data.refreshStatus}
+                        timings={data.refreshTimings}
                       />
                       <MessageList messages={messages} onOpen={(m) => setOpenRef(messageRef(m))} />
                     </>
@@ -410,48 +420,84 @@ function AttendanceList({ entries }: { entries: AttendanceEntry[] }) {
   );
 }
 
-function InboxRefresh({
+type RefreshStatus = Snapshot["refreshStatus"];
+type RefreshTimings = NonNullable<Snapshot["refreshTimings"]>;
+
+// One measured stage duration, compact: "3 s", "1 min 5 s", "0,4 s".
+function fmtDur(ms: number): string {
+  const totalSec = ms / 1000;
+  if (totalSec < 10) return `${totalSec.toFixed(1).replace(".", ",")} s`;
+  const s = Math.round(totalSec);
+  if (s < 60) return `${s} s`;
+  return `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+// The refresh status as ONE line: last fetch time, the outcome of the
+// latest refresh and its measured stage times (kolejka / pobieranie /
+// zapis / łącznie), all computed server-side from the request's stage
+// timestamps. While a refresh runs, the same line shows its phase and
+// how long it has been going.
+function refreshStatusLine({
   pending,
   phase,
   stale,
   fetchedAt,
+  refreshStatus,
+  timings,
 }: {
   pending: boolean;
   phase: "kolejka" | "pobieranie" | null;
   stale: boolean;
   fetchedAt: string | null;
+  refreshStatus: RefreshStatus;
+  timings: RefreshTimings | null;
+}): string {
+  if (pending && timings) {
+    if (stale) return "Poprzednie pobieranie się zawiesiło — kliknij „Ponów”.";
+    return phase === "kolejka"
+      ? `W kolejce · trwa ${fmtDur(timings.totalMs)}`
+      : `Pobieram z eduVulcan… · trwa ${fmtDur(timings.totalMs)}`;
+  }
+  const parts: string[] = [];
+  if (fetchedAt) {
+    parts.push(`Ostatnie pobranie: ${FETCHED_FULL_FMT.format(new Date(fetchedAt))}`);
+  } else {
+    parts.push("Nie pobrano jeszcze żadnych danych");
+  }
+  if (refreshStatus === "wykonane") parts.push("odświeżono");
+  else if (refreshStatus === "częściowo") parts.push("zakończono częściowo (limit 90 s)");
+  else if (refreshStatus === "błąd") parts.push("ostatnie odświeżenie: błąd");
+  if (timings) {
+    const stages: string[] = [];
+    if (timings.queueMs !== null) stages.push(`kolejka ${fmtDur(timings.queueMs)}`);
+    if (timings.fetchMs !== null) stages.push(`pobieranie ${fmtDur(timings.fetchMs)}`);
+    if (timings.saveMs !== null) stages.push(`zapis ${fmtDur(timings.saveMs)}`);
+    parts.push(`łącznie ${fmtDur(timings.totalMs)}${stages.length ? ` (${stages.join(" · ")})` : ""}`);
+  }
+  return parts.join(" · ");
+}
+
+function InboxRefresh({
+  pending,
+  phase,
+  stale,
+  fetchedAt,
+  refreshStatus,
+  timings,
+}: {
+  pending: boolean;
+  phase: "kolejka" | "pobieranie" | null;
+  stale: boolean;
+  fetchedAt: string | null;
+  refreshStatus: RefreshStatus;
+  timings: RefreshTimings | null;
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
-  // Outcome of the most recent refresh, so the user can see whether
-  // clicking „Odśwież” actually brought new data: while a refresh runs we
-  // remember the snapshot time it started from; when the pending flag
-  // clears, a changed snapshot time means the fetch landed, an unchanged
-  // one means it ended without new data.
-  const [notice, setNotice] = useState<"done" | "failed" | null>(null);
-  const baselineRef = useRef<string | null>(null);
-  const wasPendingRef = useRef(false);
-  useEffect(() => {
-    if (pending) {
-      if (!wasPendingRef.current) {
-        baselineRef.current = fetchedAt;
-        setNotice(null);
-      }
-      wasPendingRef.current = true;
-      return;
-    }
-    if (wasPendingRef.current) {
-      wasPendingRef.current = false;
-      setNotice(fetchedAt && fetchedAt !== baselineRef.current ? "done" : "failed");
-    }
-  }, [pending, fetchedAt]);
-
   const requestRefresh = useMutation({
     mutationFn: async () => await api.requestRefresh({}),
     onSuccess: () => {
       setError("");
-      setNotice(null);
-      baselineRef.current = fetchedAt;
       queryClient.invalidateQueries({ queryKey: ["snapshot"] });
     },
     onError: (err) => {
@@ -462,15 +508,12 @@ function InboxRefresh({
   });
   // The button is blocked only by its own click in flight — never by a
   // pending refresh. While one is running it stays clickable (a click
-  // restarts it), and once the refresh is stale (hung) it becomes an
-  // explicit „Ponów”: the server then drops the stuck request and starts
-  // a fresh one.
+  // restarts it single-flight), and once the refresh is stale (hung) it
+  // becomes an explicit „Ponów”: the server then drops the stuck request
+  // and starts a fresh one.
   const fetching = pending && !stale;
-  // „W kolejce” = the request is queued but its task has not started
-  // yet; once the task starts it marks the request started and the panel
-  // switches to „Pobieram z eduVulcan…”.
-  const queued = fetching && phase === "kolejka";
   const sending = requestRefresh.isPending;
+  const line = refreshStatusLine({ pending, phase, stale, fetchedAt, refreshStatus, timings });
   return (
     <div className="mt-4">
       <div className="flex items-center gap-3">
@@ -483,76 +526,17 @@ function InboxRefresh({
           <RefreshCw className={`h-4 w-4 ${fetching || sending ? "animate-spin" : ""}`} aria-hidden />
           {pending ? "Ponów" : "Odśwież"}
         </button>
-        {queued && (
-          <span className="inline-flex items-center gap-2 text-sm text-[var(--dim)]" role="status">
-            <Clock3 className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden />
-            W kolejce
-          </span>
-        )}
-        {fetching && !queued && (
-          <span className="inline-flex items-center gap-2 text-sm text-[var(--dim)]" role="status">
-            <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-            Pobieram z eduVulcan…
-          </span>
-        )}
-        {stale && (
-          <span className="text-sm font-medium text-[var(--warn)]" role="status">
-            Poprzednie pobieranie się zawiesiło.
-          </span>
-        )}
+        <p
+          className={`min-w-0 text-sm ${stale || refreshStatus === "błąd" ? "font-medium text-[var(--warn)]" : "text-[var(--dim)]"}`}
+          role="status"
+        >
+          {line}
+        </p>
       </div>
-      <div className="mt-2 space-y-1">
-        {fetchedAt ? (
-          <p className="text-sm text-[var(--dim)]">
-            Ostatnie pobranie danych:{" "}
-            <span className="font-semibold text-[var(--text)]">
-              {FETCHED_FULL_FMT.format(new Date(fetchedAt))}
-            </span>
-          </p>
-        ) : (
-          <p className="text-sm text-[var(--dim)]">Nie pobrano jeszcze żadnych danych.</p>
-        )}
-        {notice === "done" && !pending && (
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--good)]" role="status">
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-            Odświeżono — wyświetlane dane są najnowsze.
-          </p>
-        )}
-        {notice === "failed" && !pending && (
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--coral)]" role="status">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
-            Odświeżanie zakończyło się bez nowych danych. Spróbuj ponownie.
-          </p>
-        )}
-      </div>
-      {queued && (
-        <p className="mt-2 text-sm text-[var(--dim)]">
-          Żądanie czeka w kolejce na start zadania. Gdy zadanie ruszy, status zmieni się na „Pobieram z
-          eduVulcan…”, a widok odświeży się sam po zapisie danych.
-        </p>
-      )}
-      {fetching && !queued && (
-        <p className="mt-2 text-sm text-[var(--dim)]">
-          Pobieram listę wiadomości (same nagłówki) i ewidencję wejść/wyjść. Widok odświeży się sam, gdy
-          dane zostaną zapisane.
-        </p>
-      )}
-      {!pending && (
-        <p className="mt-2 text-sm text-[var(--dim)]">
-          Odświeżenie pobiera tylko nagłówki wiadomości. Treść pobierzesz dopiero w widoku danej
-          wiadomości — ikonką odśwież, tylko jeśli chcesz.
-        </p>
-      )}
-      {stale && (
-        <p className="mt-2 text-sm text-[var(--dim)]">
-          Kliknij „Ponów” — stare żądanie zostanie odblokowane i pobieranie zacznie się od nowa.
-        </p>
-      )}
       {error && <p className="mt-2 text-sm text-[var(--coral)]">{error}</p>}
     </div>
   );
 }
-
 function MessageList({ messages, onOpen }: { messages: Message[]; onOpen: (m: Message) => void }) {
   if (messages.length === 0) {
     return <p className="py-8 text-center text-sm text-[var(--dim)]">Brak wiadomości w pobranych danych.</p>;

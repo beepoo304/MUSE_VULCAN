@@ -53,13 +53,28 @@ export const bodyRequests = sqliteTable("body_requests", {
   error: text("error").notNull().default(""),
 });
 
+// Refresh queue states (single-flight, one active row at a time):
+// "oczekuje" = w kolejce (createdAt set, startedAt null),
+// "w_trakcie" = pobieranie (startedAt set by markStarted),
+// "wykonane" / "czesciowe" / "blad" = terminal (completedAt set).
+// Stage timings in ms, measured server-side and shown in the one-line
+// status: queueMs = startedAt-createdAt, fetchMs = save start-startedAt,
+// saveMs = measured save duration, totalMs = completedAt-createdAt.
 export const refreshRequests = sqliteTable("refresh_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   startedAt: integer("started_at", { mode: "timestamp_ms" }),
-  status: text("status", { enum: ["oczekuje", "wykonane", "blad"] })
+  status: text("status", {
+    enum: ["oczekuje", "w_trakcie", "wykonane", "czesciowe", "blad"],
+  })
     .notNull()
     .default("oczekuje"),
   error: text("error").notNull().default(""),
   completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+  queueMs: integer("queue_ms"),
+  fetchMs: integer("fetch_ms"),
+  saveMs: integer("save_ms"),
+  totalMs: integer("total_ms"),
+  // Comma-separated section names saved by savePartialSnapshot.
+  partialSections: text("partial_sections").notNull().default(""),
 });

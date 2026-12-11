@@ -19,18 +19,34 @@ export const snapshotMeta = sqliteTable("snapshot_meta", {
 // panels. The panel's "Odśwież" button queues a request here and
 // immediately spawns an agent task that fetches Ela's data from
 // eduVulcan and saves it through `saveSnapshot` (which marks pending
-// requests "wykonane"). status: "oczekuje" (queued or running —
-// startedAt tells the two apart) | "wykonane" | "blad". This is a
-// read-side fetch queue only: it never sends anything to eduVulcan.
+// requests "wykonane"). status: "oczekuje" (= w kolejce, task spawned
+// but not started) | "w_trakcie" (agent reported start via markStarted /
+// reportRefreshStage) | "wykonane" | "czesciowe" (partial save after the
+// ~90 s limit — only some sections were replaced) | "blad". Stage
+// timings are stored per request: queueMs (createdAt→startedAt), fetchMs
+// (startedAt→fetchCompletedAt), saveMs (saveStartedAt→completedAt) and
+// totalMs (createdAt→completedAt). This is a read-side fetch queue only:
+// it never sends anything to eduVulcan.
 export const refreshRequests = sqliteTable("refresh_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   startedAt: integer("started_at", { mode: "timestamp_ms" }),
-  status: text("status", { enum: ["oczekuje", "wykonane", "blad"] })
+  fetchCompletedAt: integer("fetch_completed_at", { mode: "timestamp_ms" }),
+  saveStartedAt: integer("save_started_at", { mode: "timestamp_ms" }),
+  status: text("status", {
+    enum: ["oczekuje", "w_trakcie", "wykonane", "czesciowe", "blad"],
+  })
     .notNull()
     .default("oczekuje"),
   error: text("error").notNull().default(""),
   completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+  queueMs: integer("queue_ms"),
+  fetchMs: integer("fetch_ms"),
+  saveMs: integer("save_ms"),
+  totalMs: integer("total_ms"),
+  // Comma-separated sections replaced by a partial save ("" otherwise).
+  partialSections: text("partial_sections").notNull().default(""),
 });
 
 // Queue of single-message body fetches. A refresh NEVER fetches bodies
@@ -39,7 +55,8 @@ export const refreshRequests = sqliteTable("refresh_requests", {
 // queues a row here and spawns the fetch task. Opening the message in
 // eduVulcan marks it read there — that is exactly what the user's tap
 // asks for. status: "oczekuje" (queued or running — startedAt tells
-// the two apart) | "pobrana" | "blad". Bodies already stored are never
+// the two apart; markStarted flips it to "w_trakcie") | "pobrana" | "blad".
+// Bodies already stored are never
 // re-fetched and survive every snapshot save.
 export const messageBodyRequests = sqliteTable("message_body_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -50,7 +67,7 @@ export const messageBodyRequests = sqliteTable("message_body_requests", {
   dateText: text("date_text").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   startedAt: integer("started_at", { mode: "timestamp_ms" }),
-  status: text("status", { enum: ["oczekuje", "pobrana", "blad"] })
+  status: text("status", { enum: ["oczekuje", "w_trakcie", "pobrana", "blad"] })
     .notNull()
     .default("oczekuje"),
   error: text("error").notNull().default(""),

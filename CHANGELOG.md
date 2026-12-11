@@ -73,3 +73,12 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Dodano cały kod źródłowy 5 paneli do `code/` (klient, serwer, migracje, DATA-PLAN).
 - Bez `app.db`, buildów, `node_modules`, haseł i kluczy uczniów (placeholder `{{KLUCZ_UCZNIA}}`).
 - Tylko prywatne repo; publiczne bez zmian w tym kroku.
+
+## 2026-12-11 — kolejka, pomiary, zapis częściowy, badge średnich
+
+- Naprawiono kolejkę odświeżania we wszystkich profilach w kodzie: single-flight dedupe, stany w kolejce/w trakcie/wykonane/częściowe/błąd ze znacznikami czasu.
+- Dodano pomiary etapów kolejka/pobieranie/zapis/łącznie liczone w kodzie, zapisywane w bazie i pokazywane w jednolinijkowym statusie.
+- Dodano `savePartialSnapshot`: scalanie pobranych sekcji bez kasowania reszty; limit pobierania 90 s kończy się zapisem częściowym zamiast wiszenia.
+- Pierwszeństwo na żądanie: natychmiastowy start PRIORYTET + monitoring ustępuje (najpierw kolejki, rutyna pomijana przy żądaniu, jedno krótkie zadanie rutynowe).
+- Badge średniej: stała szerokość i nowrap, wartość w jednej linii bez łamania.
+- Zaktualizowano kod 5 paneli w `code/` (bez haseł, kluczy uczniów, baz i node_modules).

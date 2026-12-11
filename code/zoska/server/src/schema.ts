@@ -70,15 +70,38 @@ export const bodyRequests = sqliteTable("body_requests", {
 // user taps "Odśwież". The background monitoring picks up rows with
 // status "oczekuje" via listRefreshRequests, fetches a fresh snapshot
 // from eduVulcan, saves it via saveSnapshot, and marks the request
-// "wykonane" (or "blad") via markRefreshRequest.
+// "wykonane" (or "blad") via markRefreshRequest. When the fetch stage
+// exceeds the 90 s limit, the task instead saves what it managed to
+// fetch via savePartialSnapshot and the request becomes "czesciowe"
+// (the sections it could not fetch are listed in missingSections and
+// keep their previous snapshot values).
+//
+// Stage timing: the queue/fetch/save/total durations are COMPUTED in
+// code (getSnapshot / getOutbox) from the stage timestamps below —
+// createdAt (queued) -> startedAt (task started) -> fetchStartedAt
+// (fetch stage began, via markRefreshStage) -> saveStartedAt (save
+// stage began, via markRefreshStage) -> completedAt (done). The task
+// keeps lastHeartbeatAt fresh via the heartbeat action while it works,
+// so a live task is distinguishable from a dead one.
 export const refreshRequests = sqliteTable("refresh_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   startedAt: integer("started_at", { mode: "timestamp_ms" }),
-  status: text("status", { enum: ["oczekuje", "wykonane", "blad"] })
+  // When the fetch stage (pobieranie) actually began, reported by the
+  // task through markRefreshStage. Null until then.
+  fetchStartedAt: integer("fetch_started_at", { mode: "timestamp_ms" }),
+  // When the save stage (zapis) began, reported through
+  // markRefreshStage just before saveSnapshot / savePartialSnapshot.
+  saveStartedAt: integer("save_started_at", { mode: "timestamp_ms" }),
+  // Last heartbeat reported by the running task (heartbeat action).
+  lastHeartbeatAt: integer("last_heartbeat_at", { mode: "timestamp_ms" }),
+  status: text("status", { enum: ["oczekuje", "wykonane", "czesciowe", "blad"] })
     .notNull()
     .default("oczekuje"),
   error: text("error").notNull().default(""),
+  // Comma-separated section keys ("messages,plan,attendance,grades,
+  // tasks") a partial save did NOT update; "" for a full save.
+  missingSections: text("missing_sections").notNull().default(""),
   completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 });
 

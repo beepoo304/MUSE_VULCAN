@@ -339,6 +339,9 @@ export function App() {
               requestedAt={refreshRequestedAt}
               startedAt={refreshStartedAt}
               phase={refreshPhase}
+              refreshStatus={localRequestedAt !== null ? "oczekuje" : (data.refreshStatus ?? null)}
+              completedAt={data.refreshCompletedAt ?? null}
+              timings={data.refreshTimings ?? null}
               sending={requestRefresh.isPending}
               failed={requestRefresh.isError}
               onRefresh={() => requestRefresh.mutate()}
@@ -383,6 +386,21 @@ export function App() {
 // Gdy pobieranie się zakończy, saveSnapshot unieważnia zapytanie,
 // „Pobrano” i „ostatnia aktualizacja” w nagłówku zmieniają się na
 // nowe, a linia statusu znika (refreshPending = false).
+type RefreshTimings = {
+  queueMs: number | null;
+  fetchMs: number | null;
+  saveMs: number | null;
+  totalMs: number | null;
+};
+function formatMs(ms: number | null): string {
+  return ms === null ? "—" : `${Math.max(0, Math.round(ms / 1000))} s`;
+}
+// Jedna linia statusu, identyczna we wszystkich panelach:
+// „✓ Wykonano 13:11 · kolejka 2 s · pobieranie 41 s · zapis 1 s · łącznie 44 s”
+function timingsLine(t: RefreshTimings | null): string {
+  if (!t) return "";
+  return ` · kolejka ${formatMs(t.queueMs)} · pobieranie ${formatMs(t.fetchMs)} · zapis ${formatMs(t.saveMs)} · łącznie ${formatMs(t.totalMs)}`;
+}
 function StanRow({
   fetchedAt,
   pending,
@@ -390,6 +408,9 @@ function StanRow({
   requestedAt,
   startedAt,
   phase,
+  refreshStatus,
+  completedAt,
+  timings,
   sending,
   failed,
   onRefresh,
@@ -400,6 +421,9 @@ function StanRow({
   requestedAt: string | null;
   startedAt: string | null;
   phase: "brak" | "kolejka" | "pobieranie";
+  refreshStatus: "oczekuje" | "w_trakcie" | "wykonane" | "czesciowe" | "blad" | null;
+  completedAt: string | null;
+  timings: RefreshTimings | null;
   sending: boolean;
   failed: boolean;
   onRefresh: () => void;
@@ -407,7 +431,11 @@ function StanRow({
   const fetching = pending && !stale;
   const queued = fetching && phase === "kolejka";
   const downloading = fetching && phase === "pobieranie";
-  const retry = stale || failed;
+  const retry = stale || failed || (!pending && refreshStatus === "blad");
+  const terminal =
+    !pending && !retry && (refreshStatus === "wykonane" || refreshStatus === "czesciowe")
+      ? refreshStatus
+      : null;
   const startedLabel = startedAt ?? requestedAt;
   return (
     <div className="pb-4">
@@ -442,9 +470,16 @@ function StanRow({
           Pobieram…{startedLabel ? ` rozpoczęto ${formatCzas(startedLabel)}` : ""}
         </p>
       ) : null}
+      {terminal ? (
+        <p role="status" className="mt-1.5 truncate whitespace-nowrap text-sm text-[var(--dim)]">
+          {terminal === "wykonane" ? "✓ Wykonano" : "◐ Częściowo"}
+          {completedAt ? ` ${formatCzas(completedAt)}` : ""}
+          {timingsLine(timings)}
+        </p>
+      ) : null}
       {retry ? (
-        <p role="status" className="mt-1.5 whitespace-nowrap text-sm font-medium text-[var(--warn)]">
-          ⚠ Nie udało się odświeżyć
+        <p role="status" className="mt-1.5 truncate whitespace-nowrap text-sm font-medium text-[var(--warn)]">
+          ⚠ Błąd{completedAt ? ` ${formatCzas(completedAt)}` : ""}{timingsLine(timings)}
         </p>
       ) : null}
     </div>
@@ -1345,7 +1380,7 @@ function PlanLessonList({
             {avg !== null ? (
               <span
                 aria-label={`Średnia z przedmiotu ${lesson.subject} według eduVulcan: ${avg}`}
-                className="flex h-8 min-w-12 shrink-0 items-center justify-center rounded-lg px-2 text-sm font-bold tabular-nums"
+                className="flex h-8 w-14 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-1 text-sm font-bold tabular-nums"
                 style={
                   isCurrent
                     ? { backgroundColor: "rgba(11,20,36,0.18)", color: "var(--on-accent)" }
@@ -1357,7 +1392,12 @@ function PlanLessonList({
               >
                 {avg}
               </span>
-            ) : null}
+            ) : (
+              // Stała prawa kolumna: bez średniej zostaje pusty slot tej
+              // samej szerokości, więc badże wszystkich lekcji stoją w
+              // jednej pionowej linii, a wartość nigdy się nie łamie.
+              <span aria-hidden className="w-14 shrink-0" />
+            )}
           </li>
         );
       })}

@@ -198,17 +198,28 @@ export function App() {
   // was requested. The outbox list is only a fallback while an older
   // snapshot shape is cached.
   const pendingRefreshFromOutbox = refreshRequests.find((r) => r.status === "oczekuje") ?? null;
+  const latestRefreshFromOutbox = refreshRequests[0] ?? null;
   const refreshPending = data ? data.refreshPending : !!pendingRefreshFromOutbox;
   const refreshStale = data ? data.refreshStale : false;
   const refreshRequestedAt = data ? data.refreshRequestedAt : (pendingRefreshFromOutbox?.createdAt ?? null);
   const refreshStartedAt = data ? data.refreshStartedAt : (pendingRefreshFromOutbox?.startedAt ?? null);
-  const refreshPhase: "brak" | "kolejka" | "pobieranie" = data
+  const refreshFetchStartedAt = data
+    ? data.refreshFetchStartedAt
+    : (pendingRefreshFromOutbox?.fetchStartedAt ?? null);
+  const refreshSaveStartedAt = data
+    ? data.refreshSaveStartedAt
+    : (pendingRefreshFromOutbox?.saveStartedAt ?? null);
+  const refreshStatus = data ? data.refreshStatus : (latestRefreshFromOutbox?.status ?? null);
+  const refreshTimings = data ? data.refreshTimings : (latestRefreshFromOutbox?.timings ?? null);
+  const refreshPhase: "brak" | "kolejka" | "pobieranie" | "zapis" = data
     ? data.refreshPhase
     : !pendingRefreshFromOutbox
       ? "brak"
-      : pendingRefreshFromOutbox.startedAt
-        ? "pobieranie"
-        : "kolejka";
+      : pendingRefreshFromOutbox.saveStartedAt
+        ? "zapis"
+        : pendingRefreshFromOutbox.startedAt
+          ? "pobieranie"
+          : "kolejka";
 
   // Badge on the Zadania tab: tasks that appeared in the diary since
   // the user last opened that tab. Seen keys persist in localStorage;
@@ -378,6 +389,10 @@ export function App() {
                     stale={refreshStale}
                     requestedAt={refreshRequestedAt}
                     startedAt={refreshStartedAt}
+                    fetchStartedAt={refreshFetchStartedAt}
+                    saveStartedAt={refreshSaveStartedAt}
+                    status={refreshStatus}
+                    timings={refreshTimings}
                     phase={refreshPhase}
                     sending={requestRefresh.isPending}
                     failed={requestRefresh.isError}
@@ -414,18 +429,42 @@ export function App() {
 // a new dedupe key.
 //
 // The live status under the row is exactly ONE short line — an icon
-// plus "Pobieram… rozpoczęto HH:mm" or "W kolejce · zgłoszono HH:mm",
-// with no explanatory second line — so the layout never shifts while
-// a refresh runs. After an error or a hang the line reads
-// "⚠ Nie udało się odświeżyć". When the fetch finishes, the pending
-// request resolves, the status disappears and "Pobrano" (like the
-// header's "ostatnia aktualizacja") shows the new snapshot time.
+// plus "Pobieram… rozpoczęto HH:mm · trwa N s" (the elapsed fetch time
+// comes from the stage timestamps the task reports via
+// markRefreshStage/heartbeat; the fetch stage has a hard 90 s limit,
+// after which the task saves partially), "W kolejce · zgłoszono
+// HH:mm" or "Zapisuję… rozpoczęto HH:mm" — with no explanatory second
+// line, so the layout never shifts while a refresh runs. After an
+// error or a hang the line reads "⚠ Nie udało się odświeżyć"; after a
+// partial save (fetch limit hit, some sections not updated) it reads
+// "⚠ Pobrano częściowo" — merged with that refresh's stage times on
+// the SAME line, in the terse ela-osobisty format (total first as a
+// bare "125s", then "kol. / pob. / zap."), so the total appears only
+// once and the partial status never takes a second line. When the
+// fetch finishes fully, the pending request resolves, the status
+// disappears and "Pobrano" (like the header's "ostatnia aktualizacja")
+// shows the new snapshot time; in its place one line shows the stage
+// durations of that refresh, computed in code from the stage
+// timestamps the task reported (kolejka / pobieranie / zapis /
+// łącznie, in seconds).
+function secondsOf(ms: number): string {
+  return `${Math.max(0, Math.round(ms / 1000))} s`;
+}
+
+function stageSecs(ms: number): string {
+  return `${Math.max(0, Math.round(ms / 1000))}s`;
+}
+
 function StanRow({
   fetchedAt,
   pending,
   stale,
   requestedAt,
   startedAt,
+  fetchStartedAt,
+  saveStartedAt,
+  status,
+  timings,
   phase,
   sending,
   failed,
@@ -436,7 +475,11 @@ function StanRow({
   stale: boolean;
   requestedAt: string | null;
   startedAt: string | null;
-  phase: "brak" | "kolejka" | "pobieranie";
+  fetchStartedAt: string | null;
+  saveStartedAt: string | null;
+  status: "oczekuje" | "wykonane" | "czesciowe" | "blad" | null;
+  timings: { queueMs: number | null; fetchMs: number | null; saveMs: number | null; totalMs: number | null } | null;
+  phase: "brak" | "kolejka" | "pobieranie" | "zapis";
   sending: boolean;
   failed: boolean;
   onRefresh: () => void;
@@ -444,9 +487,48 @@ function StanRow({
   const fetching = pending && !stale;
   const queued = fetching && phase === "kolejka";
   const downloading = fetching && phase === "pobieranie";
-  const retry = stale || failed;
-  const errored = !fetching && retry;
-  const startedStamp = startedAt ?? requestedAt;
+  const saving = fetching && phase === "zapis";
+  const partial = !pending && status === "czesciowe";
+  const failedState = !pending && status === "blad";
+  const retry = stale || failed || partial || failedState;
+  const errored = !fetching && (stale || failed || failedState);
+  const fetchStamp = fetchStartedAt ?? startedAt;
+  const fetchElapsedS = fetchStamp
+    ? Math.max(0, Math.round((Date.now() - new Date(fetchStamp).getTime()) / 1000))
+    : null;
+  // Terse one-line stage summary in the ela-osobisty format — total
+  // first as a bare "125s", then the measured stages abbreviated
+  // ("kol. / pob. / zap."). Merged into the partial line below, so a
+  // partial refresh is exactly one line and the total shows once.
+  const stageSummary = timings
+    ? [
+        timings.totalMs !== null ? stageSecs(timings.totalMs) : null,
+        timings.queueMs !== null ? `kol. ${stageSecs(timings.queueMs)}` : null,
+        timings.fetchMs !== null ? `pob. ${stageSecs(timings.fetchMs)}` : null,
+        timings.saveMs !== null ? `zap. ${stageSecs(timings.saveMs)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  // Stage durations of the last finished refresh, one line, shown
+  // until the next refresh starts (the live status lines above take
+  // the slot while one is running). Shown for the wykonane and blad
+  // terminal states — a partial refresh folds its stage times into
+  // the "Pobrano częściowo" line instead, so it stays one line.
+  const doneTimings =
+    !pending &&
+    (status === "wykonane" || status === "blad") &&
+    timings &&
+    timings.totalMs !== null
+      ? [
+          timings.queueMs !== null ? `kolejka ${secondsOf(timings.queueMs)}` : null,
+          timings.fetchMs !== null ? `pobieranie ${secondsOf(timings.fetchMs)}` : null,
+          timings.saveMs !== null ? `zapis ${secondsOf(timings.saveMs)}` : null,
+          `łącznie ${secondsOf(timings.totalMs)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
@@ -460,7 +542,7 @@ function StanRow({
           disabled={sending}
           className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-[var(--accent)] disabled:opacity-70"
         >
-          <RefreshCw size={15} className={sending || downloading ? "animate-spin" : undefined} aria-hidden />
+          <RefreshCw size={15} className={sending || downloading || saving ? "animate-spin" : undefined} aria-hidden />
           {retry ? "Ponów" : "Odśwież"}
         </button>
       </div>
@@ -473,7 +555,30 @@ function StanRow({
       {downloading ? (
         <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-xs text-[var(--dim)]">
           <Loader2 size={13} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          <span>Pobieram…{startedStamp ? ` rozpoczęto ${formatTime(startedStamp)}` : ""}</span>
+          <span>
+            Pobieram…{fetchStamp ? ` rozpoczęto ${formatTime(fetchStamp)}` : ""}
+            {fetchElapsedS !== null ? ` · trwa ${fetchElapsedS} s` : ""}
+          </span>
+        </p>
+      ) : null}
+      {saving ? (
+        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-xs text-[var(--dim)]">
+          <Loader2 size={13} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+          <span>Zapisuję…{saveStartedAt ? ` rozpoczęto ${formatTime(saveStartedAt)}` : ""}</span>
+        </p>
+      ) : null}
+      {partial ? (
+        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-[11px] font-medium text-[var(--warn)]">
+          <TriangleAlert size={12} className="shrink-0" aria-hidden />
+          <span className="truncate">
+            Pobrano częściowo{stageSummary ? ` · ${stageSummary}` : ""}
+          </span>
+        </p>
+      ) : null}
+      {doneTimings ? (
+        <p className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-[11px] text-[var(--dim)]">
+          <Clock size={12} className="shrink-0" aria-hidden />
+          <span>{doneTimings}</span>
         </p>
       ) : null}
       {errored ? (
@@ -1849,12 +1954,12 @@ function PlanLessonList({
                 {change.label}
               </span>
             ) : null}
-            <span className="mt-0.5 w-[3.25rem] shrink-0 text-center">
+            <span className="mt-0.5 flex w-14 shrink-0 justify-center">
               {avg !== undefined ? (
                 <span
                   role="img"
                   aria-label={`Średnia ${avg}`}
-                  className="inline-block rounded px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-[#0b1424]"
+                  className="block w-full whitespace-nowrap rounded px-1 py-0.5 text-center text-[11px] font-bold leading-none tabular-nums text-[#0b1424]"
                   style={{ backgroundColor: averageTone(avg) }}
                 >
                   <span aria-hidden>{avg}</span>

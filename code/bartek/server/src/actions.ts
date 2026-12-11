@@ -26,6 +26,20 @@
 // read. Merely opening a message fetches nothing.
 // Deletion requests double as tombstones so a deleted message never
 // reappears on later snapshot saves.
+//
+// Refresh queue, in code (not just in task text): one pending refresh
+// at a time (single-flight — `requestRefresh` returns the fresh pending
+// request and re-starts its task under the same dedupe key instead of
+// creating duplicates); explicit states with timestamps (oczekuje →
+// w trakcie → wykonane / częściowo / błąd, with created/started/
+// fetch-done/finished stamps); stage timings (queue, fetch, save,
+// total) computed in code from those stamps and exposed in
+// `getSnapshot`; and a hard 90 s fetch limit the code enforces itself —
+// past it the request closes as „częściowo” and the sections the task
+// already merged via `savePartialSnapshot` are what the panel shows.
+// The task reports stages through `markRefreshStage` and keeps itself
+// alive with `refreshHeartbeat`, whose answer tells it when to save
+// partial results and stop.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
@@ -51,8 +65,66 @@ const TENANT = "katowice";
 // task starts instead of the stuck one being single-flighted forever.
 const REFRESH_STALE_MS = 10 * 60 * 1000;
 
+// Hard fetch limit for one refresh, enforced BY CODE (not just by the
+// task text): once a running refresh's fetch stage (startedAt → now)
+// passes 90 s, the code closes the request as „częściowo” (partial) —
+// whatever sections the task already merged in via `savePartialSnapshot`
+// stay saved, and the panel shows the partial status with the measured
+// stage times. The heartbeat/stage actions report `shouldSavePartial`
+// so a live task can save its partial results and stop on the limit
+// instead of being cut off mid-flight.
+const REFRESH_FETCH_LIMIT_MS = 90 * 1000;
+
 function messageKey(sender: string, subject: string, date: string): string {
   return `${sender}|${subject}|${date}`;
+}
+
+type RefreshRow = typeof schema.refreshRequests.$inferSelect;
+
+// Stage durations of one refresh, computed in code from its stored
+// timestamps: queue (created → started), fetch (started → fetched),
+// save (fetched → finished), total (created → finished/now). A stage
+// that has not happened yet is null; a stage still running is measured
+// up to `nowMs`.
+function refreshTimings(row: RefreshRow, nowMs: number) {
+  const created = row.createdAt.getTime();
+  const started = row.startedAt?.getTime();
+  const fetched = row.fetchDoneAt?.getTime();
+  const finished = row.finishedAt?.getTime();
+  return {
+    queueMs:
+      started !== undefined
+        ? started - created
+        : finished !== undefined
+          ? finished - created
+          : null,
+    fetchMs:
+      started !== undefined ? (fetched ?? finished ?? nowMs) - started : null,
+    saveMs:
+      fetched !== undefined && finished !== undefined ? finished - fetched : null,
+    totalMs: (finished ?? nowMs) - created,
+  };
+}
+
+// Code-side enforcement of the 90 s fetch limit: a refresh still in its
+// fetch stage past the limit is closed as „częściowo” right here, so the
+// partial outcome does not depend on the task remembering to report it.
+// Returns the (possibly updated) row.
+async function finalizeOverdueRefresh(ctx: Ctx, row: RefreshRow): Promise<RefreshRow> {
+  if (
+    row.status === "w trakcie" &&
+    row.startedAt &&
+    Date.now() - row.startedAt.getTime() > REFRESH_FETCH_LIMIT_MS
+  ) {
+    const now = new Date();
+    const db = ctx.db<typeof schema>();
+    await db
+      .update(schema.refreshRequests)
+      .set({ status: "częściowo", finishedAt: now, updatedAt: now })
+      .where(eq(schema.refreshRequests.id, row.id));
+    return { ...row, status: "częściowo", finishedAt: now, updatedAt: now };
+  }
+  return row;
 }
 
 // --- Immediate on-demand tasks (ctx.agent.spawnTask) ---------------------
@@ -94,12 +166,14 @@ async function spawnRefreshTask(ctx: Ctx, requestId: number): Promise<void> {
         `Natychmiastowe odświeżenie panelu Bartka (artefakt „bartek”, żądanie odświeżenia #${requestId}) — użytkownik właśnie kliknął „Odśwież”, wykonaj to TERAZ, nie czekaj na monitoring co 5 min.`,
         PRIORITY_LINE,
         EDU_ROUTE,
+        "LIMIT CZASU: pobieranie ma twardy limit 90 sekund, egzekwowany przez kod panelu. Po 90 s od startu kod sam zamknie żądanie jako „częściowo”, więc zapisuj wyniki CZĘŚCIOWO, sekcja po sekcji, od razu po pobraniu każdej z nich (akcja savePartialSnapshot) — nie czekaj z zapisem na komplet danych.",
         "Zrób dokładnie:",
-        startedStep("odswiezenie", requestId),
-        "1. Pobierz z eduVulcan ewidencję wejść/wyjść Bartka (EwidencjaObecnosci) — daty, status, godziny przyprowadzenia i odebrania.",
+        `0. NA SAMYM STARCIE, zanim zrobisz cokolwiek innego: wywołaj akcję markRefreshStage artefaktu „bartek” z { id: ${requestId}, stage: "start" } — to oznacza żądanie jako „w trakcie” i startuje pomiar czasu pobierania; panel pokaże „Pobieram z eduVulcan…” zamiast „W kolejce”.`,
+        `1. Pobierz z eduVulcan ewidencję wejść/wyjść Bartka (EwidencjaObecnosci) — daty, status, godziny przyprowadzenia i odebrania — i OD RAZU zapisz ją częściowo: wywołaj akcję savePartialSnapshot artefaktu „bartek” z { refreshId: ${requestId}, attendance: [...] } (bez pola messages — brakująca sekcja zostanie zachowana z poprzedniej migawki, nic nie zostanie skasowane).`,
         "2. Pobierz listę wiadomości Bartka (Odebrane) — TYLKO NAGŁÓWKI: nadawca, temat, data i status przeczytania każdej wiadomości. NIE otwieraj ŻADNEJ wiadomości i NIE wywołuj WiadomoscSzczegoly dla żadnej z nich: odświeżenie pobiera same nagłówki, a treści pobierają się dopiero, gdy użytkownik kliknie ikonkę odśwież w widoku danej wiadomości (osobne żądanie treści). Otwarcie wiadomości jest wolne i oznacza ją w eduVulcan jako przeczytaną, więc przy odświeżaniu nie wolno otwierać ani nowych, ani starych wiadomości.",
-        "3. Zapisz wszystko jedną migawką: wywołaj akcję saveSnapshot artefaktu „bartek” z polami attendance (ewidencja) oraz messages (każda wiadomość TYLKO z sender, subject, date, read — bez pola body; treści zapisane wcześniej zostaną zachowane automatycznie). Zapis migawki sam oznacza żądanie odświeżenia jako wykonane.",
-        `4. Jeśli pobranie się nie uda (np. nie da się zalogować), wywołaj akcję markRefreshStatus artefaktu „bartek” z { id: ${requestId}, status: "błąd" }.`,
+        `3. W trakcie pobierania, co ok. 20 s, wywołuj akcję refreshHeartbeat artefaktu „bartek” z { id: ${requestId} }. Gdy odpowiedź zwróci shouldSavePartial: true (minął limit 90 s), NATYCHMIAST zapisz to, co masz, przez savePartialSnapshot z { refreshId: ${requestId}, final: true, ...pobrane sekcje } i zakończ zadanie — kod oznaczy żądanie jako „częściowo”.`,
+        `4. Gdy pobierzesz komplet: wywołaj akcję markRefreshStage artefaktu „bartek” z { id: ${requestId}, stage: "pobrano" } (koniec pomiaru pobierania, start pomiaru zapisu), a potem zapisz wszystko jedną migawką: wywołaj akcję saveSnapshot artefaktu „bartek” z polami attendance (ewidencja) oraz messages (każda wiadomość TYLKO z sender, subject, date, read — bez pola body; treści zapisane wcześniej zostaną zachowane automatycznie). Zapis migawki sam oznacza żądanie odświeżenia jako wykonane i domyka pomiary czasu.`,
+        `5. Jeśli pobranie się nie uda (np. nie da się zalogować), wywołaj akcję markRefreshStatus artefaktu „bartek” z { id: ${requestId}, status: "błąd" }.`,
         "Nie wysyłaj Pawłowi żadnych wiadomości na czacie o samym odświeżeniu — panel sam pokaże nowe dane po zapisie migawki.",
       ].join("\n"),
       { expectsAction: "saveSnapshot", dedupeKey: `bartek-refresh-${requestId}` },
@@ -203,10 +277,30 @@ const messageItem = z.object({
 });
 
 const bodyStatus = z.enum(["oczekuje", "w trakcie", "pobrane", "błąd"]);
-const refreshStatus = z.enum(["oczekuje", "w trakcie", "wykonane", "błąd"]);
+const refreshStatus = z.enum(["oczekuje", "w trakcie", "wykonane", "częściowo", "błąd"]);
 // Where an on-demand request is in its life: „kolejka” = queued, its task
 // has not started yet; „pobieranie” = the task started and is working.
 const refreshPhase = z.enum(["kolejka", "pobieranie"]);
+
+// Stage durations of the latest refresh, computed in code from its
+// stored timestamps (see refreshTimings). Null = stage has not run yet.
+const refreshTimingsOut = z.object({
+  queueMs: z.number().nullable(),
+  fetchMs: z.number().nullable(),
+  saveMs: z.number().nullable(),
+  totalMs: z.number(),
+});
+
+// Answer of the stage/heartbeat reports: the request's current status,
+// how long its fetch stage has been running, and whether the code's
+// 90 s fetch limit says the task must save partial results and stop.
+const refreshStageResponse = z.object({
+  ok: z.literal(true),
+  status: refreshStatus,
+  fetchElapsedMs: z.number().nullable(),
+  shouldSavePartial: z.boolean(),
+  timings: refreshTimingsOut,
+});
 
 const snapshotResponse = z.object({
   hasSnapshot: z.boolean(),
@@ -222,6 +316,16 @@ const snapshotResponse = z.object({
   refreshStale: z.boolean(),
   // When the latest refresh was requested (ISO), null if never.
   refreshRequestedAt: z.string().nullable(),
+  // Terminal-or-current status of the latest refresh request, including
+  // „częściowo” (fetch limit hit, partial data saved) and „błąd”; null
+  // when no refresh was ever requested.
+  refreshStatus: refreshStatus.nullable(),
+  // When the latest refresh finished (ISO), null while it still runs or
+  // when no refresh was ever requested.
+  refreshFinishedAt: z.string().nullable(),
+  // Measured stage durations of the latest refresh (queue/fetch/save/
+  // total), computed in code; null when no refresh was ever requested.
+  refreshTimings: refreshTimingsOut.nullable(),
   attendance: z.array(
     z.object({
       date: z.string(),
@@ -344,6 +448,234 @@ const trashItemOut = z.object({
 
 const listTrashResponse = z.object({ messages: z.array(trashItemOut) });
 
+const snapshotSaveRequest = z.object({
+  studentKey: z.string().optional(),
+  fetchedAt: z.string().datetime().optional(),
+  attendance: z.array(attendanceItem).max(200).optional(),
+  messages: z.array(messageItem).max(200).optional(),
+});
+
+const snapshotSaveResponse = z.object({
+  ok: z.literal(true),
+  fetchedAt: z.string(),
+  attendanceCount: z.number(),
+  messageCount: z.number(),
+  newMessages: z.array(z.string()),
+  newAttendanceDates: z.array(z.string()),
+});
+
+const snapshotSavePartialRequest = snapshotSaveRequest.extend({
+  // The refresh this partial save belongs to (its stage timings and
+  // status are updated accordingly). Optional for monitoring saves.
+  refreshId: z.number().int().positive().optional(),
+  // True when the task will fetch no more for this refresh (e.g. the
+  // 90 s fetch limit hit): the refresh is then closed as „częściowo”.
+  final: z.boolean().default(false),
+});
+
+const snapshotSavePartialResponse = snapshotSaveResponse.extend({
+  partial: z.literal(true),
+});
+
+type SnapshotSaveMode =
+  | { kind: "full" }
+  | { kind: "partial"; refreshId?: number; final: boolean };
+
+// Shared snapshot writer behind `saveSnapshot` (full) and
+// `savePartialSnapshot` (partial). The section merge is identical in
+// both: a provided list replaces its section, a section omitted from
+// the payload is carried over from the previous snapshot (never wiped),
+// already-fetched bodies and panel read marks survive, and messages the
+// user deleted in the panel stay deleted. The modes differ only in how
+// the refresh request is closed: a full save completes it („wykonane”,
+// closing the save-stage timing); a partial save leaves it running —
+// unless it is `final`, which closes it as „częściowo”. The code-side
+// 90 s fetch limit (finalizeOverdueRefresh) closes it the same way when
+// the task never reports back.
+async function applySnapshotSave(
+  ctx: Ctx,
+  args: z.infer<typeof snapshotSaveRequest>,
+  mode: SnapshotSaveMode,
+): Promise<z.infer<typeof snapshotSaveResponse>> {
+  if (args.studentKey !== undefined && args.studentKey !== STUDENT_KEY) {
+    throw new Error(`Snapshot does not belong to this pupil (tenant ${TENANT}).`);
+  }
+  const db = ctx.db<typeof schema>();
+
+  // Load the previous snapshot's sections. A section the caller omits
+  // (attendance and messages are fetched in separate passes) is carried
+  // over from the previous snapshot, not replaced with empty.
+  const [prev] = await db
+    .select()
+    .from(schema.snapshots)
+    .orderBy(desc(schema.snapshots.id))
+    .limit(1);
+  const prevMsgs = prev
+    ? await db.select().from(schema.messages).where(eq(schema.messages.snapshotId, prev.id))
+    : [];
+  const prevAtt = prev
+    ? await db
+        .select()
+        .from(schema.attendanceEntries)
+        .where(eq(schema.attendanceEntries.snapshotId, prev.id))
+    : [];
+
+  const attendance = args.attendance ?? prevAtt;
+  // A list-view refresh carries no bodies; keep any body already fetched
+  // on demand for the same message instead of wiping it. A message the
+  // user already opened in the panel stays marked read even if the
+  // register list still reports it unread (the body fetch that marks it
+  // read in eduVulcan may not have happened yet).
+  const prevBodyByKey = new Map(
+    prevMsgs
+      .filter((m) => m.body)
+      .map((m) => [messageKey(m.sender, m.subject, m.date), m.body] as const),
+  );
+  const prevReadByKey = new Map(
+    prevMsgs.map((m) => [messageKey(m.sender, m.subject, m.date), m.read] as const),
+  );
+  // Messages the user deleted in the panel must never come back: drop
+  // any message with a pending or completed deletion request, even if
+  // the register list still contains it (the monitoring may not have
+  // deleted it in eduVulcan yet).
+  const deletionRows = await db.select().from(schema.messageDeleteRequests);
+  const deletedRefs = new Set(
+    deletionRows
+      .filter(
+        (r) => r.status === "oczekuje" || r.status === "w trakcie" || r.status === "wykonane",
+      )
+      .map((r) => r.messageRef),
+  );
+  const rawMessages = args.messages ?? prevMsgs;
+  const messages = rawMessages
+    .filter((m) => !deletedRefs.has(messageKey(m.sender, m.subject, m.date)))
+    .map((m) => {
+      const key = messageKey(m.sender, m.subject, m.date);
+      return {
+        sender: m.sender,
+        subject: m.subject,
+        date: m.date,
+        read: m.read || (prevReadByKey.get(key) ?? false),
+        body: m.body ?? prevBodyByKey.get(key) ?? null,
+      };
+    });
+
+  // Diff the effective sections against the previous snapshot.
+  const prevKeys = new Set(prevMsgs.map((m) => messageKey(m.sender, m.subject, m.date)));
+  const newMessages = messages
+    .filter((m) => !prevKeys.has(messageKey(m.sender, m.subject, m.date)))
+    .map((m) => m.subject);
+  const prevDates = new Set(prevAtt.map((a) => a.date));
+  const newAttendanceDates = attendance.filter((a) => !prevDates.has(a.date)).map((a) => a.date);
+
+  const fetchedAt = args.fetchedAt ? new Date(args.fetchedAt) : new Date();
+  const [inserted] = await db
+    .insert(schema.snapshots)
+    .values({ fetchedAt })
+    .returning();
+  if (!inserted) throw new Error("saveSnapshot: insert returned no rows");
+
+  const statements: BatchItem<"sqlite">[] = [];
+  if (prev) {
+    statements.push(db.delete(schema.attendanceEntries).where(eq(schema.attendanceEntries.snapshotId, prev.id)));
+    statements.push(db.delete(schema.messages).where(eq(schema.messages.snapshotId, prev.id)));
+    statements.push(db.delete(schema.snapshots).where(eq(schema.snapshots.id, prev.id)));
+  }
+  if (attendance.length) {
+    statements.push(
+      db.insert(schema.attendanceEntries).values(
+        attendance.map((a) => ({
+          snapshotId: inserted.id,
+          date: a.date,
+          status: a.status,
+          entryTime: a.entryTime ?? null,
+          exitTime: a.exitTime ?? null,
+          note: a.note ?? null,
+        })),
+      ),
+    );
+  }
+  if (messages.length) {
+    statements.push(
+      db.insert(schema.messages).values(
+        messages.map((m) => ({
+          snapshotId: inserted.id,
+          sender: m.sender,
+          subject: m.subject,
+          date: m.date,
+          read: m.read,
+          body: m.body,
+        })),
+      ),
+    );
+  }
+  const [first, ...rest] = statements;
+  if (first) await db.batch([first, ...rest]);
+
+  const now = new Date();
+  if (mode.kind === "full") {
+    // A fresh full snapshot satisfies any queued, running or
+    // limit-closed („częściowo”) on-demand refresh.
+    await db
+      .update(schema.refreshRequests)
+      .set({ status: "wykonane", finishedAt: now, updatedAt: now })
+      .where(inArray(schema.refreshRequests.status, ["oczekuje", "w trakcie", "częściowo"]));
+  } else if (mode.final) {
+    // Final partial save: the refresh will bring no more data, so close
+    // it as „częściowo” with the sections merged above.
+    await db
+      .update(schema.refreshRequests)
+      .set({ status: "częściowo", finishedAt: now, updatedAt: now })
+      .where(
+        mode.refreshId !== undefined
+          ? and(
+              eq(schema.refreshRequests.id, mode.refreshId),
+              inArray(schema.refreshRequests.status, ["oczekuje", "w trakcie"]),
+            )
+          : inArray(schema.refreshRequests.status, ["oczekuje", "w trakcie"]),
+      );
+  } else if (mode.refreshId !== undefined) {
+    // Non-final partial save: the refresh keeps running; the save just
+    // proves the task is alive.
+    await db
+      .update(schema.refreshRequests)
+      .set({ lastHeartbeatAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(schema.refreshRequests.id, mode.refreshId),
+          inArray(schema.refreshRequests.status, ["oczekuje", "w trakcie"]),
+        ),
+      );
+  }
+
+  // Bodies saved with the snapshot also satisfy any still-pending
+  // per-message body requests for those messages.
+  const bodiedKeys = messages
+    .filter((m) => m.body)
+    .map((m) => messageKey(m.sender, m.subject, m.date));
+  for (const key of bodiedKeys) {
+    await db
+      .update(schema.messageBodyRequests)
+      .set({ status: "pobrane", updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.messageBodyRequests.messageRef, key),
+          inArray(schema.messageBodyRequests.status, ["oczekuje", "w trakcie"]),
+        ),
+      );
+  }
+
+  ctx.invalidateQueries();
+  return {
+    ok: true as const,
+    fetchedAt: fetchedAt.toISOString(),
+    attendanceCount: attendance.length,
+    messageCount: messages.length,
+    newMessages,
+    newAttendanceDates,
+  };
+}
+
 export const Actions = {
   getSnapshot: defineAction({
     description:
@@ -357,7 +689,11 @@ export const Actions = {
         .from(schema.refreshRequests)
         .orderBy(desc(schema.refreshRequests.id))
         .limit(1);
-      const latestRefresh = refreshRows[0];
+      // Enforce the 90 s fetch limit in code before reporting anything:
+      // an overdue running refresh is closed as „częściowo” here.
+      const latestRefresh = refreshRows[0]
+        ? await finalizeOverdueRefresh(ctx, refreshRows[0])
+        : undefined;
       const refreshPhaseValue: z.infer<typeof refreshPhase> | null =
         latestRefresh?.status === "w trakcie"
           ? "pobieranie"
@@ -370,6 +706,15 @@ export const Actions = {
         latestRefresh !== undefined &&
         Date.now() - latestRefresh.createdAt.getTime() > REFRESH_STALE_MS;
       const refreshRequestedAt = latestRefresh ? latestRefresh.createdAt.toISOString() : null;
+      const refreshStatusOut = latestRefresh
+        ? refreshStatus.parse(latestRefresh.status)
+        : null;
+      const refreshFinishedAt = latestRefresh?.finishedAt
+        ? latestRefresh.finishedAt.toISOString()
+        : null;
+      const refreshTimingsValue = latestRefresh
+        ? refreshTimings(latestRefresh, Date.now())
+        : null;
       const [latest] = await db
         .select()
         .from(schema.snapshots)
@@ -383,6 +728,9 @@ export const Actions = {
           refreshPhase: refreshPhaseValue,
           refreshStale,
           refreshRequestedAt,
+          refreshStatus: refreshStatusOut,
+          refreshFinishedAt,
+          refreshTimings: refreshTimingsValue,
           attendance: [],
           messages: [],
           unreadCount: 0,
@@ -427,6 +775,9 @@ export const Actions = {
         refreshPhase: refreshPhaseValue,
         refreshStale,
         refreshRequestedAt,
+        refreshStatus: refreshStatusOut,
+        refreshFinishedAt,
+        refreshTimings: refreshTimingsValue,
         attendance: attendance.map((a) => ({
           date: a.date,
           status: a.status,
@@ -442,172 +793,28 @@ export const Actions = {
 
   saveSnapshot: defineAction({
     description:
-      "Saves a fresh eduVulcan snapshot for Bartek and reports what is new compared with the previous snapshot so monitoring can detect changes. Attendance and messages are fetched separately: whichever list is provided replaces that section, and a section that is omitted is carried over unchanged from the previous snapshot instead of being wiped. Already-fetched message bodies and panel read marks are preserved across saves. Saving a snapshot also completes any pending on-demand refresh requests. Message items normally carry no body — a refresh fetches headers only and bodies load on demand via saveMessageBody — but a body carried in the payload is stored as-is, and saving a body also completes any pending per-message body request for that message.",
-    request: z.object({
-      studentKey: z.string().optional(),
-      fetchedAt: z.string().datetime().optional(),
-      attendance: z.array(attendanceItem).max(200).optional(),
-      messages: z.array(messageItem).max(200).optional(),
-    }),
-    response: z.object({
-      ok: z.literal(true),
-      fetchedAt: z.string(),
-      attendanceCount: z.number(),
-      messageCount: z.number(),
-      newMessages: z.array(z.string()),
-      newAttendanceDates: z.array(z.string()),
-    }),
-    async handler(ctx, args) {
-      if (args.studentKey !== undefined && args.studentKey !== STUDENT_KEY) {
-        throw new Error(`Snapshot does not belong to this pupil (tenant ${TENANT}).`);
-      }
-      const db = ctx.db<typeof schema>();
-
-      // Load the previous snapshot's sections. A section the caller omits
-      // (attendance and messages are fetched in separate monitoring passes)
-      // is carried over from the previous snapshot, not replaced with empty.
-      const [prev] = await db
-        .select()
-        .from(schema.snapshots)
-        .orderBy(desc(schema.snapshots.id))
-        .limit(1);
-      const prevMsgs = prev
-        ? await db.select().from(schema.messages).where(eq(schema.messages.snapshotId, prev.id))
-        : [];
-      const prevAtt = prev
-        ? await db
-            .select()
-            .from(schema.attendanceEntries)
-            .where(eq(schema.attendanceEntries.snapshotId, prev.id))
-        : [];
-
-      const attendance = args.attendance ?? prevAtt;
-      // A list-view refresh carries no bodies; keep any body already fetched
-      // on demand for the same message instead of wiping it. A message the
-      // user already opened in the panel stays marked read even if the
-      // register list still reports it unread (the body fetch that marks it
-      // read in eduVulcan may not have happened yet).
-      const prevBodyByKey = new Map(
-        prevMsgs
-          .filter((m) => m.body)
-          .map((m) => [messageKey(m.sender, m.subject, m.date), m.body] as const),
-      );
-      const prevReadByKey = new Map(
-        prevMsgs.map((m) => [messageKey(m.sender, m.subject, m.date), m.read] as const),
-      );
-      // Messages the user deleted in the panel must never come back: drop
-      // any message with a pending or completed deletion request, even if
-      // the register list still contains it (the monitoring may not have
-      // deleted it in eduVulcan yet).
-      const deletionRows = await db.select().from(schema.messageDeleteRequests);
-      const deletedRefs = new Set(
-        deletionRows
-          .filter(
-            (r) => r.status === "oczekuje" || r.status === "w trakcie" || r.status === "wykonane",
-          )
-          .map((r) => r.messageRef),
-      );
-      const rawMessages = args.messages ?? prevMsgs;
-      const messages = rawMessages
-        .filter((m) => !deletedRefs.has(messageKey(m.sender, m.subject, m.date)))
-        .map((m) => {
-          const key = messageKey(m.sender, m.subject, m.date);
-          return {
-            sender: m.sender,
-            subject: m.subject,
-            date: m.date,
-            read: m.read || (prevReadByKey.get(key) ?? false),
-            body: m.body ?? prevBodyByKey.get(key) ?? null,
-          };
-        });
-
-      // Diff the effective sections against the previous snapshot.
-      const prevKeys = new Set(prevMsgs.map((m) => messageKey(m.sender, m.subject, m.date)));
-      const newMessages = messages
-        .filter((m) => !prevKeys.has(messageKey(m.sender, m.subject, m.date)))
-        .map((m) => m.subject);
-      const prevDates = new Set(prevAtt.map((a) => a.date));
-      const newAttendanceDates = attendance.filter((a) => !prevDates.has(a.date)).map((a) => a.date);
-
-      const fetchedAt = args.fetchedAt ? new Date(args.fetchedAt) : new Date();
-      const [inserted] = await db
-        .insert(schema.snapshots)
-        .values({ fetchedAt })
-        .returning();
-      if (!inserted) throw new Error("saveSnapshot: insert returned no rows");
-
-      const statements: BatchItem<"sqlite">[] = [];
-      if (prev) {
-        statements.push(db.delete(schema.attendanceEntries).where(eq(schema.attendanceEntries.snapshotId, prev.id)));
-        statements.push(db.delete(schema.messages).where(eq(schema.messages.snapshotId, prev.id)));
-        statements.push(db.delete(schema.snapshots).where(eq(schema.snapshots.id, prev.id)));
-      }
-      if (attendance.length) {
-        statements.push(
-          db.insert(schema.attendanceEntries).values(
-            attendance.map((a) => ({
-              snapshotId: inserted.id,
-              date: a.date,
-              status: a.status,
-              entryTime: a.entryTime ?? null,
-              exitTime: a.exitTime ?? null,
-              note: a.note ?? null,
-            })),
-          ),
-        );
-      }
-      if (messages.length) {
-        statements.push(
-          db.insert(schema.messages).values(
-            messages.map((m) => ({
-              snapshotId: inserted.id,
-              sender: m.sender,
-              subject: m.subject,
-              date: m.date,
-              read: m.read,
-              body: m.body,
-            })),
-          ),
-        );
-      }
-      const [first, ...rest] = statements;
-      if (first) await db.batch([first, ...rest]);
-
-      // A fresh snapshot satisfies any queued or running on-demand refresh.
-      await db
-        .update(schema.refreshRequests)
-        .set({ status: "wykonane", updatedAt: new Date() })
-        .where(inArray(schema.refreshRequests.status, ["oczekuje", "w trakcie"]));
-
-      // Bodies saved with the snapshot also satisfy any still-pending
-      // per-message body requests for those messages.
-      const bodiedKeys = messages
-        .filter((m) => m.body)
-        .map((m) => messageKey(m.sender, m.subject, m.date));
-      for (const key of bodiedKeys) {
-        await db
-          .update(schema.messageBodyRequests)
-          .set({ status: "pobrane", updatedAt: new Date() })
-          .where(
-            and(
-              eq(schema.messageBodyRequests.messageRef, key),
-              inArray(schema.messageBodyRequests.status, ["oczekuje", "w trakcie"]),
-            ),
-          );
-      }
-
-      ctx.invalidateQueries();
-      return {
-        ok: true as const,
-        fetchedAt: fetchedAt.toISOString(),
-        attendanceCount: attendance.length,
-        messageCount: messages.length,
-        newMessages,
-        newAttendanceDates,
-      };
+      "Saves a fresh, complete eduVulcan snapshot for Bartek and reports what is new compared with the previous snapshot so monitoring can detect changes. Attendance and messages are fetched separately: whichever list is provided replaces that section, and a section that is omitted is carried over unchanged from the previous snapshot instead of being wiped. Already-fetched message bodies and panel read marks are preserved across saves. Saving a full snapshot also completes any pending on-demand refresh requests (status 'wykonane', save-stage timing closed). Message items normally carry no body — a refresh fetches headers only and bodies load on demand via saveMessageBody — but a body carried in the payload is stored as-is, and saving a body also completes any pending per-message body request for that message.",
+    request: snapshotSaveRequest,
+    response: snapshotSaveResponse,
+    async handler(ctx, args): Promise<z.infer<typeof snapshotSaveResponse>> {
+      return applySnapshotSave(ctx, args, { kind: "full" });
     },
   }),
 
+  savePartialSnapshot: defineAction({
+    description:
+      "Saves a PARTIAL eduVulcan snapshot for Bartek mid-refresh: whichever section list is provided replaces that section, and a section that is omitted is carried over unchanged from the previous snapshot — a partial save never wipes the other section. Used by the refresh task to persist each section as soon as it is fetched, so when the code-enforced 90 s fetch limit closes the refresh as 'częściowo', everything fetched so far is already in the panel. With final: true the refresh (refreshId, or all pending ones) is closed as 'częściowo'; without it the refresh stays running. Bodies and panel read marks are preserved exactly like in saveSnapshot.",
+    request: snapshotSavePartialRequest,
+    response: snapshotSavePartialResponse,
+    async handler(ctx, args): Promise<z.infer<typeof snapshotSavePartialResponse>> {
+      const result = await applySnapshotSave(ctx, args, {
+        kind: "partial",
+        refreshId: args.refreshId,
+        final: args.final,
+      });
+      return { ...result, partial: true as const };
+    },
+  }),
   requestRefresh: defineAction({
     description:
       "Starts an on-demand refresh of Bartek's panel data IMMEDIATELY: queues the refresh request and instantly spawns a background agent task (ctx.agent.spawnTask) that fetches from eduVulcan the entry/exit register plus the message list — HEADERS ONLY (sender, subject, date, read flag); a refresh never opens a message and never fetches bodies, which load on demand via requestMessageBody only when the user clicks the refresh icon in a message's view — and saves it via saveSnapshot — no waiting for the periodic monitoring. A fresh pending request is returned as-is and its task is (re)started single-flight by dedupe key. A STALE pending request (older than ~10 minutes — well above a normal fetch — its task presumed stuck) is unlocked instead: it is marked failed ('błąd') and replaced by a brand-new request with a new dedupe key, so a retry click always starts a genuinely new task. A pending request younger than that is NEVER superseded: extra clicks just re-start its task single-flight, so one click fetches and finishes on its own without duplicate tasks piling up. If spawning fails, the queued request remains for the periodic monitoring fallback (listPendingRefreshRequests).",
@@ -631,7 +838,7 @@ export const Actions = {
         if (fresh && r.id === fresh.id) continue;
         await db
           .update(schema.refreshRequests)
-          .set({ status: "błąd", updatedAt: now })
+          .set({ status: "błąd", finishedAt: now, updatedAt: now })
           .where(eq(schema.refreshRequests.id, r.id));
       }
       if (fresh) {
@@ -681,10 +888,10 @@ export const Actions = {
 
   markRefreshStatus: defineAction({
     description:
-      "Marks an on-demand refresh request as completed ('wykonane') or failed ('błąd') after the monitoring attempted to fetch fresh data from eduVulcan. For the background monitoring; a successful saveSnapshot already completes pending requests.",
+      "Marks an on-demand refresh request as completed ('wykonane'), partial ('częściowo' — the fetch hit the 90 s limit and only the sections already saved via savePartialSnapshot count) or failed ('błąd') after the monitoring attempted to fetch fresh data from eduVulcan, closing its stage timings with a finish timestamp. For the background monitoring; a successful saveSnapshot already completes pending requests.",
     request: z.object({
       id: z.number().int().positive(),
-      status: z.enum(["wykonane", "błąd"]),
+      status: z.enum(["wykonane", "częściowo", "błąd"]),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
@@ -694,12 +901,105 @@ export const Actions = {
         .from(schema.refreshRequests)
         .where(eq(schema.refreshRequests.id, args.id));
       if (!row) throw new Error("Nie znaleziono żądania odświeżenia o podanym identyfikatorze.");
+      const now = new Date();
       await db
         .update(schema.refreshRequests)
-        .set({ status: args.status, updatedAt: new Date() })
+        .set({ status: args.status, finishedAt: now, updatedAt: now })
         .where(eq(schema.refreshRequests.id, args.id));
       ctx.invalidateQueries();
       return { ok: true as const };
+    },
+  }),
+
+  markRefreshStage: defineAction({
+    description:
+      "Reports a stage transition of an on-demand refresh request, stamping the stage timestamps the code measures timings from. stage 'start': the task began — a queued ('oczekuje') request flips to 'w trakcie' and its fetch timer starts (the panel switches from „W kolejce” to „Pobieram z eduVulcan…”). stage 'pobrano': fetching from eduVulcan finished, saving begins — the fetch timer stops and the save timer starts. Returns the request's status, the fetch stage's elapsed time and shouldSavePartial: when the code's 90 s fetch limit has passed, the request is closed as 'częściowo' by the code itself and the task must save what it has via savePartialSnapshot (final: true) and stop. Called by the spawned refresh task; the older markRequestStarted(kind 'odswiezenie') remains as an equivalent of stage 'start'.",
+    request: z.object({
+      id: z.number().int().positive(),
+      stage: z.enum(["start", "pobrano"]),
+    }),
+    response: refreshStageResponse,
+    async handler(ctx, args): Promise<z.infer<typeof refreshStageResponse>> {
+      const db = ctx.db<typeof schema>();
+      const [found] = await db
+        .select()
+        .from(schema.refreshRequests)
+        .where(eq(schema.refreshRequests.id, args.id));
+      if (!found) throw new Error("Nie znaleziono żądania odświeżenia o podanym identyfikatorze.");
+      const now = new Date();
+      let row = found;
+      if (args.stage === "start") {
+        if (row.status === "oczekuje") {
+          await db
+            .update(schema.refreshRequests)
+            .set({ status: "w trakcie", startedAt: now, lastHeartbeatAt: now, updatedAt: now })
+            .where(eq(schema.refreshRequests.id, args.id));
+          row = { ...row, status: "w trakcie", startedAt: now, lastHeartbeatAt: now, updatedAt: now };
+        } else if (row.status === "w trakcie") {
+          await db
+            .update(schema.refreshRequests)
+            .set({ lastHeartbeatAt: now, updatedAt: now })
+            .where(eq(schema.refreshRequests.id, args.id));
+          row = { ...row, lastHeartbeatAt: now, updatedAt: now };
+        }
+      } else if (row.status === "w trakcie" && !row.fetchDoneAt) {
+        await db
+          .update(schema.refreshRequests)
+          .set({ fetchDoneAt: now, lastHeartbeatAt: now, updatedAt: now })
+          .where(eq(schema.refreshRequests.id, args.id));
+        row = { ...row, fetchDoneAt: now, lastHeartbeatAt: now, updatedAt: now };
+      }
+      // The 90 s fetch limit is enforced by code, here too: past it the
+      // request closes as „częściowo” and the task is told to save its
+      // partial results and stop.
+      row = await finalizeOverdueRefresh(ctx, row);
+      const fetchElapsedMs = row.startedAt
+        ? (row.fetchDoneAt ?? row.finishedAt ?? now).getTime() - row.startedAt.getTime()
+        : null;
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        status: refreshStatus.parse(row.status),
+        fetchElapsedMs,
+        shouldSavePartial: row.status === "częściowo",
+        timings: refreshTimings(row, now.getTime()),
+      };
+    },
+  }),
+
+  refreshHeartbeat: defineAction({
+    description:
+      "Heartbeat of a running on-demand refresh: the refresh task calls it every ~20 s while fetching from eduVulcan. It stamps the request's last-heartbeat time and returns the fetch stage's elapsed time plus shouldSavePartial — once the code's 90 s fetch limit passes, the code closes the request as 'częściowo' itself and answers shouldSavePartial: true, meaning the task must immediately save whatever sections it already fetched via savePartialSnapshot (final: true) and stop fetching.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: refreshStageResponse,
+    async handler(ctx, args): Promise<z.infer<typeof refreshStageResponse>> {
+      const db = ctx.db<typeof schema>();
+      const [found] = await db
+        .select()
+        .from(schema.refreshRequests)
+        .where(eq(schema.refreshRequests.id, args.id));
+      if (!found) throw new Error("Nie znaleziono żądania odświeżenia o podanym identyfikatorze.");
+      const now = new Date();
+      let row = found;
+      if (row.status === "oczekuje" || row.status === "w trakcie") {
+        await db
+          .update(schema.refreshRequests)
+          .set({ lastHeartbeatAt: now, updatedAt: now })
+          .where(eq(schema.refreshRequests.id, args.id));
+        row = { ...row, lastHeartbeatAt: now, updatedAt: now };
+      }
+      row = await finalizeOverdueRefresh(ctx, row);
+      const fetchElapsedMs = row.startedAt
+        ? (row.fetchDoneAt ?? row.finishedAt ?? now).getTime() - row.startedAt.getTime()
+        : null;
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        status: refreshStatus.parse(row.status),
+        fetchElapsedMs,
+        shouldSavePartial: row.status === "częściowo",
+        timings: refreshTimings(row, now.getTime()),
+      };
     },
   }),
 
@@ -715,9 +1015,11 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const now = new Date();
       if (args.kind === "odswiezenie") {
+        // Same as markRefreshStage "start": flipping to „w trakcie”
+        // also starts the fetch-stage timer the code measures.
         await db
           .update(schema.refreshRequests)
-          .set({ status: "w trakcie", updatedAt: now })
+          .set({ status: "w trakcie", startedAt: now, lastHeartbeatAt: now, updatedAt: now })
           .where(
             and(eq(schema.refreshRequests.id, args.id), eq(schema.refreshRequests.status, "oczekuje")),
           );

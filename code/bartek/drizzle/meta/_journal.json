@@ -43,6 +43,13 @@
       "when": 1796979267362,
       "tag": "0006_keep_deleted_message_body_in_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796992818253,
+      "tag": "0007_refresh_stage_timestamps_and_partial_status",
+      "breakpoints": true
     }
   ]
 }

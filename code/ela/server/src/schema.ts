@@ -38,12 +38,39 @@ export const messages = sqliteTable("messages", {
 // (which marks pending requests done). Failure can be reported via
 // `markRefreshRequestStatus`.
 // status: "oczekuje" (w kolejce) | "w trakcie" (zadanie ruszyło, przez
-// markRequestStarted) | "wykonana" | "błąd".
+// markRequestStarted) | "wykonana" | "częściowo" (po limicie pobierania
+// zapisano tylko część sekcji, przez savePartialSnapshot) | "błąd".
+// Stage timing is measured IN CODE from the stage timestamps below —
+// the worker only reports stage transitions (markRefreshStage) and
+// heartbeats (refreshHeartbeat); durations are computed server-side:
+// kolejka = startedAt - createdAt, pobieranie = fetchDoneAt - startedAt,
+// zapis = finishedAt - fetchDoneAt, łącznie = finishedAt - createdAt.
+// The *Ms columns cache those computed values at each transition.
 export const refreshRequests = sqliteTable("refresh_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   status: text("status").notNull().default("oczekuje"),
+  // Current stage: "kolejka" | "pobieranie" | "zapis" | "koniec".
+  stage: text("stage").notNull().default("kolejka"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  // When the worker actually started (status flipped to "w trakcie").
+  startedAt: integer("started_at", { mode: "timestamp_ms" }),
+  // When fetching from eduVulcan finished and saving began.
+  fetchDoneAt: integer("fetch_done_at", { mode: "timestamp_ms" }),
+  // When the request reached a final status (wykonana/częściowo/błąd).
+  finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  // Last heartbeat from the running worker; the stale clock reads this
+  // (via updatedAt, which the heartbeat also bumps).
+  heartbeatAt: integer("heartbeat_at", { mode: "timestamp_ms" }),
+  // Stage durations in milliseconds, computed in code at each transition.
+  queueMs: integer("queue_ms"),
+  fetchMs: integer("fetch_ms"),
+  saveMs: integer("save_ms"),
+  totalMs: integer("total_ms"),
+  // Comma-separated names of the sections a (partial) save stored,
+  // e.g. "frekwencja,wiadomosci" — for a partial save this is exactly
+  // what made it into the panel before the fetch limit hit.
+  sections: text("sections").notNull().default(""),
 });
 
 // Queue of message-body fetch requests. Tapping the refresh icon in the

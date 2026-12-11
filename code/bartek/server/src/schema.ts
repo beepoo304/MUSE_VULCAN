@@ -81,12 +81,28 @@ export const messageDeleteRequests = sqliteTable("message_delete_requests", {
 // records a request here; the background monitoring (logged into eduVulcan)
 // picks pending requests up, fetches fresh attendance + messages and saves
 // a new snapshot via `saveSnapshot`, then marks the request done.
-// status: "oczekuje" (w kolejce) | "w trakcie" (zadanie ruszyło) | "wykonane" | "błąd".
+// status: "oczekuje" (w kolejce) | "w trakcie" (zadanie ruszyło) |
+// "wykonane" | "częściowo" (limit pobierania przekroczony — zapisano to, co
+// zdążono pobrać) | "błąd".
+// Stage timestamps drive the timing measurements the code computes:
+// queue = createdAt → startedAt, fetch = startedAt → fetchDoneAt,
+// save = fetchDoneAt → finishedAt, total = createdAt → finishedAt.
 export const refreshRequests = sqliteTable("refresh_requests", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   status: text("status").notNull().default("oczekuje"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  // When the spawned task actually started working (markRefreshStage
+  // "start" / markRequestStarted). Null while still queued.
+  startedAt: integer("started_at", { mode: "timestamp_ms" }),
+  // When fetching from eduVulcan finished and saving began
+  // (markRefreshStage "pobrano"). Null until then.
+  fetchDoneAt: integer("fetch_done_at", { mode: "timestamp_ms" }),
+  // When the request reached a terminal status (wykonane/częściowo/błąd).
+  finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  // Last heartbeat from the running task (refreshHeartbeat); the code
+  // uses the fetch-stage age against the 90 s fetch limit.
+  lastHeartbeatAt: integer("last_heartbeat_at", { mode: "timestamp_ms" }),
 });
 
 // Outbox of message replies sent from the panel. Clicking „Wyślij” queues
