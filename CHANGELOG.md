@@ -38,3 +38,4 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Mniejsze teksty w całej aplikacji, wzorzec schludności panelu Bartka.
 - Przygotowano prywatne repo rodzinne `MUSE_VULCAN` oraz publiczne repo szablonów bez danych osobowych.
 - Dodano szczegółowe README po polsku i niniejszą historię zmian do obu repozytoriów.
+- Odświeżanie na żądanie działa od razu po kliknięciu (zadanie agenta z akcji panelu), nie co 5 min; monitoring co 5 min tylko jako zabezpieczenie kolejek.

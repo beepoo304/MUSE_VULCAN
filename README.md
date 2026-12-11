@@ -34,7 +34,7 @@ Ustaw monitoring w tle niezależnie od telefonu użytkownika. Używaj zalogowane
 - Wiadomości dzieci: co ok. **15 min**.
 - Oceny, zadania, sprawdziany i plan dziewczynek: co ok. **30 min**.
 - Frekwencja Eli i Zośki osobno według planu każdej: **dwa sprawdzenia co 5 min od początku każdej lekcji**, potem cisza do następnej lekcji. Nauczyciele wpisują frekwencję na początku lekcji.
-- Kolejki paneli: co **5 min** — odświeżenia, treści wiadomości, odpowiedzi, usunięcia, usprawiedliwienia.
+- Odświeżanie na żądanie, treści, odpowiedzi, usunięcia i usprawiedliwienia: **od razu po kliknięciu** w panelu (akcja panelu natychmiast uruchamia zadanie agenta pobierające dane z eduVulcan); monitoring co **5 min** jest tylko zabezpieczeniem kolejek, gdyby zadanie nie wystartowało.
 
 Powiadomienia tylko o zmianach: wejście/wyjście Bartka, nowa wiadomość, nowa ocena, nieobecność/spóźnienie, nowe zadanie/sprawdzian/kartkówka, zmiana w planie, wysłana odpowiedź, błąd. Bez okresowych podsumowań, bez powielania, krótko tekstem, bez głosówek i bez zbędnych komentarzy. Gdy nic się nie zmieniło i kolejki puste — cisza.
 
