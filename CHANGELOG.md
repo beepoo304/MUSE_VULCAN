@@ -62,3 +62,8 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 
 - Panele szkolne rodzicielskie i osobiste ujednolicone 1:1: ten sam przycisk tekstowy „↻ Odśwież” (nie sama ikona), ten sam wiersz „Pobrano: DD.MM.RRRR GG:MM” w jednej linii.
 - Status odświeżania skrócony do max 2 krótkich linii; usunięte akapity wyjaśniające („Tylko nagłówki…”, „Widok odświeży się sam”, „Zadanie priorytetowe czeka…”).
+
+## 2026-12-11 — szybkie nagłówki, cel <30 s
+
+- Diagnoza: klikanie po widokach UI sekcja po sekcji + kolejka jednej przeglądarki + pobieranie wszystkich sekcji mimo samych nagłówków.
+- Szybka ścieżka: API w zalogowanej sesji, wywołania równolegle, pomijanie sekcji świeżych <30 min, jeden zapis migawki.

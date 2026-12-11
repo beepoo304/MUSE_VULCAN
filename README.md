@@ -167,3 +167,15 @@ Pełna historia po polsku: [`CHANGELOG.md`](CHANGELOG.md).
   - „◷ W kolejce · zgłoszono GG:MM”.
 - Bez akapitów wyjaśniających: żadnych tekstów typu „Tylko nagłówki wiadomości — treść pobierzesz ikoną…”, „Widok odświeży się sam”, „Zadanie priorytetowe czeka na start…”.
 - Po błędzie/zawieszeniu: „⚠ Nie udało się odświeżyć” i przycisk „↻ Ponów” w miejscu przycisku Odśwież. Po zakończeniu daty „Pobrano” i „ostatnia aktualizacja” zmieniają się na nowe, a status znika.
+
+## Szybkie pobieranie nagłówków — cel <30 s (2026-12-11)
+
+Diagnoza 2–3 min: odświeżanie to zadanie agenta + jedna wspólna przeglądarka; agent klikał po widokach UI sekcja po sekcji (wiadomości, plan, frekwencja, oceny, zadania), czasem czekał w kolejce za monitoringiem/inne odświeżenie, a mimo „tylko nagłówki” pobierał wszystkie sekcje.
+
+Zasady szybkiej ścieżki:
+- Jedno zadanie przeglądarki, bez kolejnych tur; tylko jedno dziecko.
+- Dane wywołaniami API w zalogowanej sesji (fetch + nagłówki anty-CSRF strony), nie klikaniem po UI; niezależne wywołania równolegle w jednym skrypcie.
+- Treści wiadomości nie są otwierane przy odświeżaniu nagłówków.
+- Sekcje świeże w migawce (<30 min: plan, oceny, zadania) są pomijane; pobierane są nagłówki + frekwencja z dziś.
+- Migawka zapisywana raz na końcu; zadanie kończy się od razu po zapisie.
+- Odświeżanie na żądanie ma pierwszeństwo przed monitoringiem; monitoring ustępuje.
