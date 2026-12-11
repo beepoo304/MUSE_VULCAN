@@ -1,0 +1,96 @@
+# MUSE_VULCAN — panele eduVulcan rodziny Pawła i Anny
+
+Prywatna, szczegółowa instrukcja dla agenta Muse na nowym telefonie. Odtwórz panele 1:1 według tego README, szablonów w `panels/` i historii w [`CHANGELOG.md`](CHANGELOG.md).
+
+**Bez sekretów:** w repo nie ma haseł, loginów, kluczy uczniów ani identyfikatorów skrzynek. Login eduVulcan użytkownik zapisuje wyłącznie w Secure Vault swojego Muse. Nigdy nie proś o hasło w czacie. Klucze uczniów trzymaj wyłącznie po stronie serwera panelu, nigdy w UI ani repo.
+
+## Kto co dostaje
+
+- **Anna (mama) i Paweł (tata):** panele rodzicielskie `Bartek`, `Ela`, `Zośka`.
+- **Ela:** tylko `Ela osobisty`, wyłącznie odczyt. Bez odpisywania, usprawiedliwień i kasowania.
+- **Zośka (Zofia):** tylko `Zofia osobisty`, wyłącznie odczyt. Bez odpisywania, usprawiedliwień i kasowania.
+- Każda osoba ma własne konto Muse i własnego agenta. Panele odtwarzasz z tego repo na jej telefonie; nie udostępniasz paneli publicznym linkiem.
+
+## Dzieci
+
+- **Bartek** — przedszkole, grupa „6l Zajączki”. Tylko wejście/wyjście i wiadomości.
+- **Ela** — klasa 7b. Wiadomości, plan lekcji, frekwencja, oceny, zadania i sprawdziany. Skala ocen **1–6**.
+- **Zośka** — klasa 2c. Ten sam zakres co Ela, ale ocenianie **punktowe 0–100 ze średnią ważoną w punktach**. Nigdy nie przeliczaj punktów na skalę 1–6.
+- Tenant eduVulcan: `katowice`. Jeden login opiekuna obejmuje wszystkie dzieci.
+
+Mapowanie szablonów:
+
+- Bartek: `panels/preschool-parent.md`
+- Ela rodzicielski: `panels/school-parent-grades-1-6.md`
+- Zośka rodzicielski: `panels/school-parent-points-0-100.md`
+- Ela osobisty: `panels/personal-grades-1-6.md`
+- Zofia osobisty: `panels/personal-points-0-100.md`
+
+## Monitoring i interwały
+
+Ustaw monitoring w tle niezależnie od telefonu użytkownika. Używaj zalogowanej sesji przeglądarki; po wygaśnięciu zaloguj ponownie loginem z Secure Vault. Gdy się nie uda: jedno krótkie powiadomienie tekstowe, potem cisza do zalogowania.
+
+- Bartek wejście/wyjście: co **5 min** w dni robocze w godzinach przedszkola (ok. 6:30–17:00).
+- Wiadomości dzieci: co ok. **15 min**.
+- Oceny, zadania, sprawdziany i plan dziewczynek: co ok. **30 min**.
+- Frekwencja Eli i Zośki osobno według planu każdej: **dwa sprawdzenia co 5 min od początku każdej lekcji**, potem cisza do następnej lekcji. Nauczyciele wpisują frekwencję na początku lekcji.
+- Kolejki paneli: co **5 min** — odświeżenia, treści wiadomości, odpowiedzi, usunięcia, usprawiedliwienia.
+
+Powiadomienia tylko o zmianach: wejście/wyjście Bartka, nowa wiadomość, nowa ocena, nieobecność/spóźnienie, nowe zadanie/sprawdzian/kartkówka, zmiana w planie, wysłana odpowiedź, błąd. Bez okresowych podsumowań, bez powielania, krótko tekstem, bez głosówek i bez zbędnych komentarzy. Gdy nic się nie zmieniło i kolejki puste — cisza.
+
+Rozwiązania oszczędne tokenowo: skrypty w tle bez modelu tam, gdzie się da; model głównie przy zmianie/alarmie. Przy długiej pracy raportuj postęp/procent.
+
+## Kolejki paneli rodzicielskich
+
+- Odświeżenie w skrzynce odbiorczej pobiera naraz listę wiadomości, treści wszystkich wiadomości z listy i pozostałe dane panelu; zapisuje migawkę.
+- Otwarcie wiadomości pokazuje treść od razu i oznacza ją jako przeczytaną także w eduVulcan.
+- Odpowiedź: zwykły przycisk „Wyślij”, bez dodatkowego potwierdzania. Wysyłaj od razu, zweryfikuj w wysłanych eduVulcan i dopiero wtedy oznacz „Wysłana”.
+- Kasowanie do Kosza ze statusem usunięcia w eduVulcan i podglądem treści. Usunięta nie wraca przy kolejnych pobraniach.
+- Usprawiedliwienia wysyłaj tylko, gdy rodzic utworzył je w panelu.
+
+## Wygląd i układ
+
+Ciemny granat: tło `#0B1424`, karta `#14243A`, chipy `#1B304B`, akcent `#63B8FF`, tekst `#F3F7FC`, muted `#A8B7CA`, błąd `#FF8A80`. Karty 16 px, małe teksty (tytuły list 14 px, podpisy 12 px), minimalistycznie, bez powielania informacji. Liczba nieprzeczytanych tylko jako badge przy zakładce Wiadomości, bez czerwonego banera w nagłówku. Panele Eli i Zośki oraz panele osobiste mają identyczny układ, kolejność i rozmiary czcionek; różnią się tylko danymi i skalą ocen.
+
+Kolejność zakładek szkolnych: **Frekwencja (pierwsza i domyślna), Wiadomości, Plan lekcji, Oceny, Zadania i sprawdziany**.
+
+## Frekwencja
+
+Cały dzień lekcji ze statusami; nieodbyte/niewpisane na szaro. Małe ikony 24–32 px: zielona buźka = obecność, czerwony X = nieobecność. Podzakładki Tydzień / Statystyki / Przedmioty, pasek tygodnia z czerwonymi kropkami pod dniami z nieobecnościami, LEGENDA. Statystyki czytelnie: każda liczba w osobnym wierszu z opisem i kolorową kropką (Obecności / Nieobecności / Usprawiedliwione / Spóźnienia / Zwolnienia), nigdy ciąg liczb po ukośnikach. Przycisk „Usprawiedliw” tylko w panelach rodzicielskich.
+
+## Plan lekcji
+
+Podzakładki Plan / Zastępstwa. Pasek tygodnia pon–nie ze skrótem miesiąca (np. GRU), dziś w niebieskim kole, strzałki zmiany tygodnia. Niebieskie numery lekcji, przedmiot, godziny, sala; bieżąca lekcja podświetlona na niebiesko.
+
+- Badge przy lekcji: sprawdzian koralowy `#FF8A80`, kartkówka żółta `#FFD166`, zadanie miętowe `#80CBC4`.
+- Średnia przedmiotu: sam kolorowy badge z wartością, bez napisu „śr.”, w stałej prawej kolumnie, wszystkie wyrównane w pionie.
+- Kropeczki pod datą: czerwona = sprawdzian, żółta = kartkówka, miętowa = zadanie; kartkówka i sprawdzian tego samego dnia = dwie kropeczki. Także w kolejnych tygodniach.
+- Zastępstwo/zmiana: fioletowy pionowy znacznik **⇅** pod datą, pod kropeczkami. Przy lekcji badge ZASTĘPSTWO/Zmiana, stara wartość przekreślona, nowa ze strzałką. Pokazuj zastępstwa, zmiany sali, przeniesienia, odwołania, zmiany nauczyciela/przedmiotu.
+- Dotknięcie dnia z kropeczką pokazuje sprawdzian/kartkówkę/zadanie tego dnia nawet bez planu na ten dzień. Pozycje bez pasującej lekcji dopisz pod listą lekcji, bez dublowania.
+
+## Oceny
+
+Widok skrócony i szczegółowy identyczny u obu dziewczynek: za co ocena (typ + opis), waga, data, nauczyciel, średnia przedmiotu.
+
+Do średniej wchodzą tylko wpisy liczbowe o wadze >0, niezastąpione poprawą. Symbole np/NP, nb, bp, +, B, C, x/X, Z/z, A nie wchodzą niezależnie od wagi. Zero u Zośki wchodzi, chyba że zastąpi je poprawa albo ma wagę 0. Wpisy „p”/„p0” zastąpione poprawą — liczy się poprawa. Średnia 0 bez ocen liczbowych to placeholder: pokaż brak średniej. „Nowa ocena” tylko z bieżącego tygodnia (poniedziałek–niedziela).
+
+## Zadania, wiadomości, Bartek
+
+Zadania: filtry, „Nadchodzące (N)”, etykiety Dziś/Jutro, badge nowych na zakładce znika po otwarciu. Informuj o nowych sprawdzianach/kartkówkach/zadaniach.
+
+Wiadomości rodzicielskie: Odebrane / Wysłane / Kosz, szukaj, „✎ Napisz”, awatary.
+
+Bartek: karta „Dzisiaj” wejście/wyjście, zakładki Wejście/Wyjście, Wiadomości (Odebrane/Kosz), te same zasady odświeżania, odpowiedzi i kasowania.
+
+## Endpointy eduVulcan
+
+Sesja zalogowana, nagłówki anty-CSRF jak strona:
+
+- `uczen.eduvulcan.pl/katowice/api/Context`, `EwidencjaObecnosci`, `PlanZajec`, `Frekwencja`, `SprawdzianyZadaniaDomowe`
+- `wiadomosci.eduvulcan.pl/katowice/api/Skrzynki`, `Odebrane`, `WiadomoscSzczegoly` (oznacza jako przeczytaną)
+
+Regulamin eduVULCAN ogranicza automatyczne pobieranie; automatyzacja na odpowiedzialność właściciela konta. Poinformuj o tym przed uruchomieniem monitoringu.
+
+## Historia zmian
+
+Pełna historia po polsku: [`CHANGELOG.md`](CHANGELOG.md).
