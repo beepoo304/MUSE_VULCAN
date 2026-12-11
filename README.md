@@ -82,6 +82,16 @@ Wiadomości rodzicielskie: Odebrane / Wysłane / Kosz, szukaj, „✎ Napisz”,
 
 Bartek: karta „Dzisiaj” wejście/wyjście, zakładki Wejście/Wyjście, Wiadomości (Odebrane/Kosz), te same zasady odświeżania, odpowiedzi i kasowania.
 
+### Priorytet: na żądanie przed monitoringiem
+
+Przeglądarka i sesja eduVulcan są jedne i wspólne dla zadań na żądanie oraz rutynowego monitoringu — zadanie uruchomione wcześniej blokuje późniejsze. Dlatego:
+
+- Kliknięcie „Odśwież” (i treść, odpowiedź, usunięcie, usprawiedliwienie) ma **pierwszeństwo przed rutynowym monitoringiem**. Zadanie panelu startuje od razu, z oznaczeniem PRIORYTET.
+- Przebieg monitoringu zaczyna od sprawdzenia kolejek na żądanie, jeszcze przed przeglądarką. Jeśli cokolwiek oczekuje, obsługuje **wyłącznie to** i kończy przebieg; rutynę pomija w całości (wykona ją następny przebieg).
+- Rutyna obejmuje tylko sprawdzenia, których termin minął, w jednym krótkim zadaniu przeglądarki (cel: zwolnić przeglądarkę w <5 min). Żadnego pełnego przeglądu wszystkich dzieci co 5 min.
+- Przed kolejnym krokiem rutynowym monitoring ponownie sprawdza kolejki; nowe żądanie przerywa rutynę.
+- Panel rozróżnia statusy: „W kolejce” (zadanie jeszcze nie ruszyło) i „Pobieram z eduVulcan…” (zadanie ruszyło). Próg uznania żądania za zawieszone: 10 min; świeże żądanie nie jest dublowane ani kasowane.
+
 ## Endpointy eduVulcan
 
 Sesja zalogowana, nagłówki anty-CSRF jak strona:
