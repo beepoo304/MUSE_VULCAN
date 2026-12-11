@@ -1,0 +1,62 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796977746572,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796977746572,
+      "tag": "0002_snapshot_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796978438121,
+      "tag": "0003_add_outbox_replies_and_excuses",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796978548270,
+      "tag": "0004_add_message_body_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796978889505,
+      "tag": "0005_add_refresh_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796979058347,
+      "tag": "0006_add_message_deletions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796979633439,
+      "tag": "0007_add_replies_is_new_flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796989056844,
+      "tag": "0008_add_started_at_to_queues",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Personal school diary panel for Zofia with messages, timetable, attendance, grades, homework and tests, read-only",
+  "entry": "client/dist/index.html",
+  "name": "Zofia osobisty",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "zofia-osobisty"
+}

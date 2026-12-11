@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796977660660,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796977660660,
+      "tag": "0002_snapshot_tables_for_attendance_and_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796978613298,
+      "tag": "0003_message_bodies_body_requests_and_reply_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796978930233,
+      "tag": "0004_add_refresh_requests_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796979071604,
+      "tag": "0005_add_message_delete_requests_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796979267362,
+      "tag": "0006_keep_deleted_message_body_in_trash",
+      "breakpoints": true
+    }
+  ]
+}

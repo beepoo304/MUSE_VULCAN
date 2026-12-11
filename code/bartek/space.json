@@ -1,0 +1,20 @@
+{
+  "description": "Preschool panel for Bartek: entry/exit times and messages from eduVulcan snapshots",
+  "entry": "client/dist/index.html",
+  "name": "Bartek",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "bartek",
+  "targets": [
+    "mobile",
+    "desktop",
+    "widget"
+  ],
+  "widgets": [
+    {
+      "id": "today",
+      "name": "Bartek — dziś",
+      "refreshMinutes": 15
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "Personal school diary panel for Ela with messages, timetable, attendance, grades, homework and tests, read-only",
+  "entry": "client/dist/index.html",
+  "name": "Ela osobisty",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "ela-osobisty"
+}

@@ -1,0 +1,8 @@
+{
+  "description": "School diary panel for a pupil named Zośka with messages, timetable, attendance and grades",
+  "entry": "client/dist/index.html",
+  "name": "Zośka",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "zoska"
+}

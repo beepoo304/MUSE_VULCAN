@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796978751249,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796978751249,
+      "tag": "0002_snapshot_tables_replace_scaffold_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796980793940,
+      "tag": "0003_grade_weight_and_teacher",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796989787313,
+      "tag": "0004_subject_averages_from_diary",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796990297127,
+      "tag": "0005_refresh_requests_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796990498594,
+      "tag": "0006_message_body_requests_queue",
+      "breakpoints": true
+    }
+  ]
+}

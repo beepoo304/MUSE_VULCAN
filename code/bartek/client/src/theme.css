@@ -1,0 +1,128 @@
+@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --font-display: "Quicksand", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f2f6f2;
+  --surface: #ffffff;
+  --surface-soft: #e8f0e8;
+  --text: #1e2b22;
+  --dim: #6b7a6e;
+  --border: #dce6dc;
+  --accent: #4a7c59;
+  --on-accent: #ffffff;
+  --warn: #d97706;
+  --coral: #e0654f;
+  --good: #3e7d5a;
+  --radius: 16px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-soft);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121814;
+    --surface: #1c2620;
+    --surface-soft: #26332a;
+    --text: #eef4ee;
+    --dim: #9db3a2;
+    --border: #31453a;
+    --accent: #7fb98e;
+    --on-accent: #12241a;
+    --warn: #f0a832;
+    --coral: #f0856e;
+    --good: #7fc79b;
+  }
+}
+
+/* The widget is always light, whatever the host or the device picks: it
+   paints its own white surface (WidgetFrame surface) and reads on it with
+   the light palette — dark text on a light background. The widget kit
+   derives its colors from these variables, and `color-scheme: light`
+   makes its light-dark() level colors resolve to their light values even
+   when the host asked for dark (the :root in the selector outranks the
+   kit's own dark-scheme rule). */
+html[data-hatch-view="widget"] {
+  color-scheme: light;
+  --bg: #f2f6f2;
+  --surface: #ffffff;
+  --surface-soft: #e8f0e8;
+  --text: #1e2b22;
+  --dim: #55665a;
+  --border: #cfddcf;
+  --accent: #4a7c59;
+  --on-accent: #ffffff;
+  --space-surface: #ffffff;
+  --space-surface-alt: #e8f0e8;
+  --space-muted: #55665a;
+  --space-border: #cfddcf;
+  --space-accent: #4a7c59;
+}
+html:root[data-hatch-view="widget"][data-hatch-color-scheme="dark"] {
+  color-scheme: light;
+}
+
+/* The widget, scaled down to its frame: on the phone the host renders the
+   widget larger than the audit's boxes and crops a little at the edges, so
+   the whole type scale steps down and the frame margin grows — small type
+   and wide margins, so nothing reaches the widget's edges and nothing is
+   cut. The :root in the selector outranks the kit's own type scale in
+   widget.css. text-size-adjust stops the phone's webview from inflating
+   the type on its own (font boosting), which also pushed lines out of the
+   frame. */
+html:root[data-hatch-view="widget"] {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  --text-5xl: 36px;
+  --text-5xl--line-height: 40px;
+  --text-3xl: 23px;
+  --text-3xl--line-height: 27px;
+  --text-title-2-medium: 18px;
+  --text-title-2-medium--line-height: 23px;
+  --text-lg: 16px;
+  --text-lg--line-height: 22px;
+  --text-base: 14px;
+  --text-base--line-height: 19px;
+  --text-subheadline-large: 13px;
+  --text-subheadline-large--line-height: 18px;
+  --text-sm: 12px;
+  --text-sm--line-height: 17px;
+  --text-footnote: 12px;
+  --text-footnote--line-height: 16px;
+  --text-xs: 11px;
+  --text-xs--line-height: 14px;
+  --text-caption-2: 10px;
+  --text-caption-2--line-height: 12px;
+  --widget-margin: 18px;
+  --widget-margin-top: 20px;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}

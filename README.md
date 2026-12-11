@@ -1,118 +1,86 @@
-# Muse eduVulcan Panels — szablon publiczny
+# MUSE_VULCAN — panele eduVulcan rodziny Pawła i Anny
 
-Szablony przestrzeni (paneli) eduVulcan dla Muse oraz instrukcja dla agenta Muse, jak odtworzyć je u nowego użytkownika z jego własnymi danymi.
+Prywatna, szczegółowa instrukcja dla agenta Muse na nowym telefonie. Odtwórz panele 1:1 według tego README, szablonów w `panels/` i historii w [`CHANGELOG.md`](CHANGELOG.md).
 
-**W tym repo nie ma żadnych danych osobowych ani sekretów.** Nie wpisuj do repo haseł, loginów, kluczy uczniów, nazwisk, nazw szkół ani identyfikatorów kont. Login eduVulcan użytkownik zapisuje wyłącznie w Secure Vault swojego Muse. Klucze uczniów agent trzyma wyłącznie po stronie serwera panelu, nigdy w UI ani w repo.
+**Bez sekretów:** w repo nie ma haseł, loginów, kluczy uczniów ani identyfikatorów skrzynek. Login eduVulcan użytkownik zapisuje wyłącznie w Secure Vault swojego Muse. Nigdy nie proś o hasło w czacie. Klucze uczniów trzymaj wyłącznie po stronie serwera panelu, nigdy w UI ani repo.
 
-## Jak użyć (użytkownik)
+## Kto co dostaje
 
-1. Zainstaluj Muse i załóż konto Meta (e-mailem albo telefonem; Facebook nie jest potrzebny).
-2. Wskaż swojemu agentowi Muse to repozytorium i napisz np.:
+- **Anna (mama) i Paweł (tata):** panele rodzicielskie `Bartek`, `Ela`, `Zośka`.
+- **Ela:** tylko `Ela osobisty`, wyłącznie odczyt. Bez odpisywania, usprawiedliwień i kasowania.
+- **Zośka (Zofia):** tylko `Zofia osobisty`, wyłącznie odczyt. Bez odpisywania, usprawiedliwień i kasowania.
+- Każda osoba ma własne konto Muse i własnego agenta. Panele odtwarzasz z tego repo na jej telefonie; nie udostępniasz paneli publicznym linkiem.
 
-   > Przeczytaj README z repo `MUSE-EDUVULCAN-PANELS` i zbuduj mi panele eduVulcan według szablonów. Najpierw przeprowadź konfigurator z README.
+## Dzieci
 
-3. Odpowiedz na pytania konfiguratora (poniżej).
-4. Zapisz login eduVulcan tylko przez bezpieczny formularz Secure Vault, gdy agent o to poprosi. **Nigdy nie podawaj hasła w czacie.**
-5. Agent tworzy przestrzenie, monitoring w tle i powiadomienia według Twoich odpowiedzi.
+- **Bartek** — przedszkole, grupa „6l Zajączki”. Tylko wejście/wyjście i wiadomości.
+- **Ela** — klasa 7b. Wiadomości, plan lekcji, frekwencja, oceny, zadania i sprawdziany. Skala ocen **1–6**.
+- **Zośka** — klasa 2c. Ten sam zakres co Ela, ale ocenianie **punktowe 0–100 ze średnią ważoną w punktach**. Nigdy nie przeliczaj punktów na skalę 1–6.
+- Tenant eduVulcan: `katowice`. Jeden login opiekuna obejmuje wszystkie dzieci.
 
-Każda osoba (opiekun, dziecko) ma własne konto Muse i własnego agenta. Agent odtwarza panele z tego repo na jej telefonie; panele nie są współdzielone między kontami, tylko odtwarzane z szablonu.
+Mapowanie szablonów:
 
-## Konfigurator — agent pyta przed budową
+- Bartek: `panels/preschool-parent.md`
+- Ela rodzicielski: `panels/school-parent-grades-1-6.md`
+- Zośka rodzicielski: `panels/school-parent-points-0-100.md`
+- Ela osobisty: `panels/personal-grades-1-6.md`
+- Zofia osobisty: `panels/personal-points-0-100.md`
 
-Agent Muse **musi** najpierw zebrać odpowiedzi i dopiero potem tworzyć panele. Pytaj po kolei, krótko, w języku użytkownika:
+## Monitoring i interwały
 
-1. **Ile dzieci** ma obejmować system?
-2. Dla każdego dziecka:
-   - imię / nazwa wyświetlana w panelu: `{{IMIE_DZIECKA}}`
-   - typ placówki: przedszkole / szkoła podstawowa / szkoła ponadpodstawowa
-   - klasa lub grupa: `{{KLASA_LUB_GRUPA}}`
-   - zakres danych: tylko wejście/wyjście + wiadomości (przedszkole) albo pełny zakres: wiadomości, plan lekcji, frekwencja, oceny, zadania i sprawdziany
-3. **Typ panelu** dla każdej osoby, która będzie go używać:
-   - **rodzicielski** (opiekun): pełny zakres, odpisywanie na wiadomości, usprawiedliwienia, kasowanie wiadomości,
-   - **osobisty** (dziecko): tylko odczyt; bez odpisywania, bez usprawiedliwień, bez kasowania; dziecko widzi wyłącznie własny panel.
-4. **Skala ocen** każdego dziecka w wieku szkolnym:
-   - tradycyjna **1–6**, albo
-   - **punktowa 0–100** ze średnią ważoną w punktach (nie przeliczać na 1–6).
-5. **Tenant eduVulcan** (miasto/instancja dziennika): `{{TENANT}}` — agent ustala go z adresu dziennika po zalogowaniu, nie zgaduje.
-6. **Interwały monitoringu** (proponowane domyślne, użytkownik może zmienić):
-   - wejście/wyjście przedszkolaka: co **5 min** w godzinach placówki w dni robocze,
-   - wiadomości: co ok. **15 min**,
-   - oceny / zadania / sprawdziany / plan: co ok. **30 min**,
-   - frekwencja: osobno dla każdego dziecka według jego planu — **dwa sprawdzenia co 5 min od początku każdej lekcji**, potem cisza do następnej lekcji (nauczyciele wpisują frekwencję na początku lekcji),
-   - odświeżanie na żądanie, treści, odpowiedzi, usunięcia i usprawiedliwienia: **od razu po kliknięciu** w panelu (akcja panelu natychmiast uruchamia zadanie agenta pobierające dane z eduVulcan); monitoring co 5 min jest tylko zabezpieczeniem, gdyby zadanie nie wystartowało.
-7. **Powiadomienia**: o czym informować (wejście/wyjście, nowa wiadomość, nowa ocena, nieobecność/spóźnienie, nowe zadanie/sprawdzian/kartkówka, zmiana w planie, wysłana odpowiedź, błąd), w jakich godzinach, jakim kanałem. Domyślnie: tylko o zmianach, bez okresowych podsumowań, bez powielania, krótko tekstem.
-8. **Login eduVulcan**: jeden login opiekuna zwykle obejmuje wszystkie dzieci. Agent prosi o zapisanie go **wyłącznie przez Secure Vault**. Hasła nie wolno przyjmować w czacie, zapisywać w plikach, pamięci ani repo.
+Ustaw monitoring w tle niezależnie od telefonu użytkownika. Używaj zalogowanej sesji przeglądarki; po wygaśnięciu zaloguj ponownie loginem z Secure Vault. Gdy się nie uda: jedno krótkie powiadomienie tekstowe, potem cisza do zalogowania.
 
-Po zebraniu odpowiedzi agent podsumowuje konfigurację (bez sekretów) i pyta o potwierdzenie, a potem buduje panele.
+- Bartek wejście/wyjście: co **5 min** w dni robocze w godzinach przedszkola (ok. 6:30–17:00).
+- Wiadomości dzieci: co ok. **15 min**.
+- Oceny, zadania, sprawdziany i plan dziewczynek: co ok. **30 min**.
+- Frekwencja Eli i Zośki osobno według planu każdej: **dwa sprawdzenia co 5 min od początku każdej lekcji**, potem cisza do następnej lekcji. Nauczyciele wpisują frekwencję na początku lekcji.
+- Odświeżanie na żądanie, treści, odpowiedzi, usunięcia i usprawiedliwienia: **od razu po kliknięciu** w panelu (akcja panelu natychmiast uruchamia zadanie agenta pobierające dane z eduVulcan); monitoring co **5 min** jest tylko zabezpieczeniem kolejek, gdyby zadanie nie wystartowało.
 
-## Szablony paneli
+Powiadomienia tylko o zmianach: wejście/wyjście Bartka, nowa wiadomość, nowa ocena, nieobecność/spóźnienie, nowe zadanie/sprawdzian/kartkówka, zmiana w planie, wysłana odpowiedź, błąd. Bez okresowych podsumowań, bez powielania, krótko tekstem, bez głosówek i bez zbędnych komentarzy. Gdy nic się nie zmieniło i kolejki puste — cisza.
 
-W katalogu `panels/`:
+Rozwiązania oszczędne tokenowo: skrypty w tle bez modelu tam, gdzie się da; model głównie przy zmianie/alarmie. Przy długiej pracy raportuj postęp/procent.
 
-- `preschool-parent.md` — panel rodzicielski przedszkolaka: wejście/wyjście + wiadomości.
-- `school-parent-grades-1-6.md` — panel rodzicielski dziecka ze skalą ocen 1–6.
-- `school-parent-points-0-100.md` — panel rodzicielski dziecka z ocenianiem punktowym 0–100.
-- `personal-grades-1-6.md` — panel osobisty dziecka (read-only), skala 1–6.
-- `personal-points-0-100.md` — panel osobisty dziecka (read-only), punkty 0–100.
+## Kolejki paneli rodzicielskich
 
-Agent tworzy po jednej przestrzeni na dziecko i osobę: opiekun dostaje panele rodzicielskie wszystkich dzieci, każde dziecko tylko własny panel osobisty. Panele szkolne mają identyczny układ niezależnie od skali ocen; różnią się tylko danymi i formatem średniej.
+- Odświeżenie w skrzynce odbiorczej pobiera naraz listę wiadomości, treści wszystkich wiadomości z listy i pozostałe dane panelu; zapisuje migawkę.
+- Otwarcie wiadomości pokazuje treść od razu i oznacza ją jako przeczytaną także w eduVulcan.
+- Odpowiedź: zwykły przycisk „Wyślij”, bez dodatkowego potwierdzania. Wysyłaj od razu, zweryfikuj w wysłanych eduVulcan i dopiero wtedy oznacz „Wysłana”.
+- Kasowanie do Kosza ze statusem usunięcia w eduVulcan i podglądem treści. Usunięta nie wraca przy kolejnych pobraniach.
+- Usprawiedliwienia wysyłaj tylko, gdy rodzic utworzył je w panelu.
 
-## Wygląd
+## Wygląd i układ
 
-Ciemny granat: tło `#0B1424`, karta `#14243A`, chipy `#1B304B`, akcent `#63B8FF`, tekst `#F3F7FC`, muted `#A8B7CA`, błąd `#FF8A80`. Karty 16 px. Małe teksty (tytuły list 14 px, podpisy 12 px), minimalistycznie, bez powielania informacji: liczba nieprzeczytanych tylko jako badge przy zakładce Wiadomości, bez czerwonego banera w nagłówku.
+Ciemny granat: tło `#0B1424`, karta `#14243A`, chipy `#1B304B`, akcent `#63B8FF`, tekst `#F3F7FC`, muted `#A8B7CA`, błąd `#FF8A80`. Karty 16 px, małe teksty (tytuły list 14 px, podpisy 12 px), minimalistycznie, bez powielania informacji. Liczba nieprzeczytanych tylko jako badge przy zakładce Wiadomości, bez czerwonego banera w nagłówku. Panele Eli i Zośki oraz panele osobiste mają identyczny układ, kolejność i rozmiary czcionek; różnią się tylko danymi i skalą ocen.
 
-Kolejność zakładek panelu szkolnego: **Frekwencja (pierwsza i domyślna), Wiadomości, Plan lekcji, Oceny, Zadania i sprawdziany**.
+Kolejność zakładek szkolnych: **Frekwencja (pierwsza i domyślna), Wiadomości, Plan lekcji, Oceny, Zadania i sprawdziany**.
 
 ## Frekwencja
 
-- Cały dzień lekcji ze statusami; lekcje nieodbyte/niewpisane na szaro. Ikony małe (24–32 px): zielona buźka = obecność, czerwony X = nieobecność.
-- Podzakładki Tydzień / Statystyki / Przedmioty. Pasek tygodnia z czerwonymi kropkami pod dniami z nieobecnościami. LEGENDA.
-- Statystyki czytelnie: każda liczba w osobnym wierszu z opisem i kolorową kropką (Obecności / Nieobecności / Usprawiedliwione / Spóźnienia / Zwolnienia), nigdy ciąg liczb rozdzielonych ukośnikami ze wspólną legendą.
-- Przycisk „Usprawiedliw" tylko w panelach rodzicielskich.
+Cały dzień lekcji ze statusami; nieodbyte/niewpisane na szaro. Małe ikony 24–32 px: zielona buźka = obecność, czerwony X = nieobecność. Podzakładki Tydzień / Statystyki / Przedmioty, pasek tygodnia z czerwonymi kropkami pod dniami z nieobecnościami, LEGENDA. Statystyki czytelnie: każda liczba w osobnym wierszu z opisem i kolorową kropką (Obecności / Nieobecności / Usprawiedliwione / Spóźnienia / Zwolnienia), nigdy ciąg liczb po ukośnikach. Przycisk „Usprawiedliw” tylko w panelach rodzicielskich.
 
 ## Plan lekcji
 
-- Podzakładki Plan / Zastępstwa. Pasek tygodnia pon–nie ze skrótem miesiąca (np. GRU), dziś w niebieskim kole, strzałki zmiany tygodnia.
-- Niebieskie numery lekcji, przedmiot, godziny, sala. Bieżąca lekcja podświetlona na niebiesko.
+Podzakładki Plan / Zastępstwa. Pasek tygodnia pon–nie ze skrótem miesiąca (np. GRU), dziś w niebieskim kole, strzałki zmiany tygodnia. Niebieskie numery lekcji, przedmiot, godziny, sala; bieżąca lekcja podświetlona na niebiesko.
+
 - Badge przy lekcji: sprawdzian koralowy `#FF8A80`, kartkówka żółta `#FFD166`, zadanie miętowe `#80CBC4`.
-- Średnia przedmiotu: sam kolorowy badge z wartością, bez napisu „śr.", w stałej prawej kolumnie, wszystkie badge wyrównane w pionie.
-- Kropeczki pod datą w kalendarzu: czerwona = sprawdzian, żółta = kartkówka, miętowa = zadanie; dzień z kartkówką i sprawdzianem ma dwie kropeczki. Działa też w kolejnych tygodniach.
-- Zastępstwo/zmiana w planie: fioletowy pionowy znacznik **⇅** pod datą (pod kropeczkami). Przy lekcji badge ZASTĘPSTWO/Zmiana, stara wartość przekreślona, nowa ze strzałką. Pokazuj wszystkie zmiany: zastępstwa, zmiany sali, przeniesienia, odwołania, zmiany nauczyciela/przedmiotu.
-- Dotknięcie dnia z kropeczką pokazuje kartę sprawdzianu/kartkówki/zadania tego dnia, **nawet gdy planu na ten dzień jeszcze nie ma**. Pozycje bez pasującej lekcji dopisywane pod listą lekcji, bez dublowania badge'ów.
+- Średnia przedmiotu: sam kolorowy badge z wartością, bez napisu „śr.”, w stałej prawej kolumnie, wszystkie wyrównane w pionie.
+- Kropeczki pod datą: czerwona = sprawdzian, żółta = kartkówka, miętowa = zadanie; kartkówka i sprawdzian tego samego dnia = dwie kropeczki. Także w kolejnych tygodniach.
+- Zastępstwo/zmiana: fioletowy pionowy znacznik **⇅** pod datą, pod kropeczkami. Przy lekcji badge ZASTĘPSTWO/Zmiana, stara wartość przekreślona, nowa ze strzałką. Pokazuj zastępstwa, zmiany sali, przeniesienia, odwołania, zmiany nauczyciela/przedmiotu.
+- Dotknięcie dnia z kropeczką pokazuje sprawdzian/kartkówkę/zadanie tego dnia nawet bez planu na ten dzień. Pozycje bez pasującej lekcji dopisz pod listą lekcji, bez dublowania.
 
 ## Oceny
 
-- Widok skrócony i szczegółowy identyczny we wszystkich panelach szkolnych: za co ocena (typ + opis), waga, data, nauczyciel, średnia przedmiotu.
-- Skala 1–6: średnie w tej skali. Punkty 0–100: średnia ważona w punktach (np. „72,5 pkt"); nigdy nie przeliczaj punktów na skalę 1–6.
-- Do średniej wchodzą tylko wpisy liczbowe o wadze >0, niezastąpione poprawą. Symbole (np/NP, nb, bp, +, B, C, x/X, Z/z, A) nie wchodzą, niezależnie od wagi pokazywanej przez dziennik. Zero w skali punktowej wchodzi (chyba że zastąpi je poprawa albo ma wagę 0). Wpisy z sufiksem „p"/„p0" to oceny zastąpione poprawą — liczy się poprawa. Średnia 0 przy przedmiocie bez ocen liczbowych to placeholder — pokaż brak średniej, nie 0.
-- „Nowa ocena" tylko z bieżącego tygodnia (poniedziałek–niedziela). Zielone chipy i baner tylko dla nich.
+Widok skrócony i szczegółowy identyczny u obu dziewczynek: za co ocena (typ + opis), waga, data, nauczyciel, średnia przedmiotu.
 
-## Zadania i sprawdziany
+Do średniej wchodzą tylko wpisy liczbowe o wadze >0, niezastąpione poprawą. Symbole np/NP, nb, bp, +, B, C, x/X, Z/z, A nie wchodzą niezależnie od wagi. Zero u Zośki wchodzi, chyba że zastąpi je poprawa albo ma wagę 0. Wpisy „p”/„p0” zastąpione poprawą — liczy się poprawa. Średnia 0 bez ocen liczbowych to placeholder: pokaż brak średniej. „Nowa ocena” tylko z bieżącego tygodnia (poniedziałek–niedziela).
 
-Filtry, „Nadchodzące (N)", karty z etykietami Dziś/Jutro. Badge z liczbą nowych na przycisku zakładki; znika po otwarciu zakładki. Agent informuje o nowych.
+## Zadania, wiadomości, Bartek
 
-## Wiadomości (panele rodzicielskie)
+Zadania: filtry, „Nadchodzące (N)”, etykiety Dziś/Jutro, badge nowych na zakładce znika po otwarciu. Informuj o nowych sprawdzianach/kartkówkach/zadaniach.
 
-- Odebrane / Wysłane / Kosz, szukaj, „✎ Napisz", awatary.
-- „Odśwież" w skrzynce odbiorczej: pobiera naraz listę + treści wszystkich wiadomości z listy. Otwarcie pokazuje treść od razu (bez komunikatu o zamówieniu pobrania) i oznacza jako przeczytaną także w eduVulcan.
-- Odpowiedź: zwykły przycisk „Wyślij", bez dodatkowego potwierdzania. Status „Wysłana" dopiero po weryfikacji, że wiadomość pojawiła się w eduVulcan jako wysłana.
-- Kasowanie do Kosza ze statusem usunięcia w eduVulcan i podglądem treści. Usunięta nie wraca przy kolejnych pobraniach.
+Wiadomości rodzicielskie: Odebrane / Wysłane / Kosz, szukaj, „✎ Napisz”, awatary.
 
-## Panel przedszkolny
-
-Karta „Dzisiaj" wejście/wyjście, zakładki Wejście/Wyjście, Wiadomości (Odebrane/Kosz). Te same zasady wiadomości co wyżej.
-
-## Monitoring (agent w tle)
-
-Agent ustawia zadanie cykliczne według interwałów z konfiguratora i:
-
-- obsługuje kolejki paneli: odświeżenia (lista wiadomości + treści wszystkich + pozostałe dane, zapis migawki), treści wiadomości, odpowiedzi (wysyłane od razu po „Wyślij", weryfikowane w wysłanych), usunięcia, usprawiedliwienia **tylko utworzone przez opiekuna w panelu**;
-- pilnuje zmian: wejście/wyjście, wiadomości, oceny, zadania/sprawdziany, plan, frekwencja według reguły dwóch sprawdzeń na lekcję;
-- zapisuje migawki do paneli rodzicielskich i osobistych; oceny szczegółowo (przedmiot, wartość, opis, waga, data, nauczyciel, średnia), plan ze wszystkimi zmianami;
-- używa zalogowanej sesji przeglądarki; po wygaśnięciu loguje się ponownie loginem z Secure Vault, bez proszenia o hasło w czacie; jedno krótkie powiadomienie, gdy się nie uda;
-- powiadamia tylko o zmianach ustalonych w konfiguratorze, bez okresowych podsumowań i bez powielania; gdy nic się nie zmieniło i kolejki puste — cisza.
-
-Rozwiązania mają być oszczędne: skrypty w tle bez modelu tam, gdzie się da; model głównie przy zmianie/alarmie.
+Bartek: karta „Dzisiaj” wejście/wyjście, zakładki Wejście/Wyjście, Wiadomości (Odebrane/Kosz), te same zasady odświeżania, odpowiedzi i kasowania.
 
 ### Priorytet: na żądanie przed monitoringiem
 
@@ -124,25 +92,14 @@ Przeglądarka i sesja eduVulcan są jedne i wspólne dla zadań na żądanie ora
 - Przed kolejnym krokiem rutynowym monitoring ponownie sprawdza kolejki; nowe żądanie przerywa rutynę.
 - Panel rozróżnia statusy: „W kolejce” (zadanie jeszcze nie ruszyło) i „Pobieram z eduVulcan…” (zadanie ruszyło). Próg uznania żądania za zawieszone: 10 min; świeże żądanie nie jest dublowane ani kasowane.
 
-## Endpointy eduVulcan (sesja zalogowana, nagłówki anty-CSRF jak strona)
+## Endpointy eduVulcan
 
-Tenant zastąp wartością ustaloną dla użytkownika: `{{TENANT}}`.
+Sesja zalogowana, nagłówki anty-CSRF jak strona:
 
-- `uczen.eduvulcan.pl/{{TENANT}}/api/Context`, `EwidencjaObecnosci`, `PlanZajec`, `Frekwencja`, `SprawdzianyZadaniaDomowe`
-- `wiadomosci.eduvulcan.pl/{{TENANT}}/api/Skrzynki`, `Odebrane`, `WiadomoscSzczegoly` (oznacza wiadomość jako przeczytaną)
+- `uczen.eduvulcan.pl/katowice/api/Context`, `EwidencjaObecnosci`, `PlanZajec`, `Frekwencja`, `SprawdzianyZadaniaDomowe`
+- `wiadomosci.eduvulcan.pl/katowice/api/Skrzynki`, `Odebrane`, `WiadomoscSzczegoly` (oznacza jako przeczytaną)
 
-Uwaga: regulamin eduVULCAN ogranicza automatyczne pobieranie danych; korzystanie z automatyzacji jest na odpowiedzialność właściciela konta. Agent ma o tym poinformować użytkownika przed uruchomieniem monitoringu.
-
-## Zasady bezpieczeństwa
-
-- Żadnych sekretów w repo, plikach paneli ani pamięci agenta: haseł, loginów, kluczy uczniów, identyfikatorów skrzynek.
-- Login tylko przez Secure Vault; klucze uczniów tylko po stronie serwera panelu.
-- Panele osobiste dzieci: wyłącznie odczyt, każde dziecko widzi tylko własne dane.
-- Nie publikuj paneli publicznym linkiem; dane dzieci zostają na koncie właściciela.
-
-## Licencja
-
-MIT — patrz `LICENSE`.
+Regulamin eduVULCAN ogranicza automatyczne pobieranie; automatyzacja na odpowiedzialność właściciela konta. Poinformuj o tym przed uruchomieniem monitoringu.
 
 ## Historia zmian
 
@@ -150,32 +107,47 @@ Pełna historia po polsku: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Odświeżanie przyrostowe i średnie (2026-12-11)
 
-- Dotyczy wszystkich profili: rodzicielskich i osobistych.
-- Odświeżanie porównuje dane z migawką.
-- Pobiera tylko nowe albo zmienione dane.
-- Wiadomości z zapisaną treścią nie są otwierane ponownie.
-- Średnie są pobierane z eduVulcan.
-- Agent nie liczy średnich sam.
+- Wszystkie profile: rodzicielskie i osobiste.
+- Porównanie z migawką, tylko nowe/zmienione dane.
+- Wiadomości z treścią nieotwierane ponownie.
+- Średnie pobierane z eduVulcan, nie liczone przez agenta.
 
 ## Ujednolicony status odświeżania (2026-12-11)
 
-- Wszystkie panele szkolne (rodzicielskie i osobiste) mają identyczny nagłówek, status odświeżania i układ; jeden panel jest wzorcem dla pozostałych.
+- Wzorzec: panel Zośki. Ela, Zośka, Ela osobisty i Zofia osobisty mają identyczny nagłówek, status i układ.
 - Nagłówek: „Dziennik eduVulcan · ostatnia aktualizacja: DD.MM.RRRR GG:MM”.
-- Pod zakładkami, w jednej linii: „Pobrano: DD.MM.RRRR GG:MM” po lewej (data i godzina nie łamią się na dwie linie) i przycisk tekstowy „↻ Odśwież” po prawej — ikona+tekst, identyczny we wszystkich panelach. Nie sama ikona, nie „Stan na …”.
-- Status odświeżania: max 2 krótkie linie łącznie, jedna kolumna do lewej, mała czcionka:
-  - „⟳ Pobieram… rozpoczęto GG:MM”, albo
-  - „◷ W kolejce · zgłoszono GG:MM”.
-- Bez akapitów wyjaśniających: żadnych tekstów typu „Tylko nagłówki wiadomości — treść pobierzesz ikoną…”, „Widok odświeży się sam”, „Zadanie priorytetowe czeka na start…”.
-- Po błędzie/zawieszeniu: „⚠ Nie udało się odświeżyć” i przycisk „↻ Ponów” w miejscu przycisku Odśwież. Po zakończeniu daty „Pobrano” i „ostatnia aktualizacja” zmieniają się na nowe, a status znika.
+- Pod zakładkami: „Pobrano: DD.MM.RRRR GG:MM” i przycisk „Odśwież” po prawej. Nie „Stan na …”.
+- Status odświeżania: jedna kolumna wyrównana do lewej, mała czcionka, krótkie linie:
+  - „⟳ Pobieram z eduVulcan…” / „Rozpoczęto: DD.MM.RRRR GG:MM”, albo
+  - „◷ W kolejce” / „Zgłoszono: DD.MM.RRRR GG:MM”.
+- Tekst statusu nie rozjeżdża się na dwie kolumny i nie jest rozciągany; ikona w linii z tekstem, data w osobnej linii pod spodem. Bez długiego akapitu wyjaśniającego (maks. „Widok odświeży się sam.”).
+- „Ponów” tylko po zawieszeniu/błędzie. Po zakończeniu daty „Pobrano” i „ostatnia aktualizacja” zmieniają się na nowe, a status znika.
 
-## Szybkie pobieranie nagłówków — cel <30 s (2026-12-11)
+## Kod paneli w repo (2026-12-11)
 
-Diagnoza 2–3 min: odświeżanie to zadanie agenta + jedna wspólna przeglądarka; agent klikał po widokach UI sekcja po sekcji (wiadomości, plan, frekwencja, oceny, zadania), czasem czekał w kolejce za monitoringiem/inne odświeżenie, a mimo „tylko nagłówki” pobierał wszystkie sekcje.
+Cały kod źródłowy paneli jest w `code/` — do wglądu i pomocy innego agenta:
 
-Zasady szybkiej ścieżki:
-- Jedno zadanie przeglądarki, bez kolejnych tur; tylko jedno dziecko.
-- Dane wywołaniami API w zalogowanej sesji (fetch + nagłówki anty-CSRF strony), nie klikaniem po UI; niezależne wywołania równolegle w jednym skrypcie.
-- Treści wiadomości nie są otwierane przy odświeżaniu nagłówków.
-- Sekcje świeże w migawce (<30 min: plan, oceny, zadania) są pomijane; pobierane są nagłówki + frekwencja z dziś.
-- Migawka zapisywana raz na końcu; zadanie kończy się od razu po zapisie.
-- Odświeżanie na żądanie ma pierwszeństwo przed monitoringiem; monitoring ustępuje.
+- `code/bartek/` — panel rodzicielski Bartka (przedszkole).
+- `code/ela/` — panel rodzicielski Eli (skala 1–6).
+- `code/zoska/` — panel rodzicielski Zośki (punkty 0–100).
+- `code/ela-osobisty/` — panel osobisty Eli, tylko odczyt.
+- `code/zofia-osobisty/` — panel osobisty Zośki, tylko odczyt.
+
+Każdy katalog: `client/` (React, `client/src/App.tsx`), `server/src/actions.ts` i `schema.ts`, migracje `drizzle/`, `space.json`, `package.json`, `DATA-PLAN.md`, `AGENTS.md`.
+
+**Bez sekretów i bez danych:** nie ma `app.db` (migawki, wiadomości, oceny), `node_modules`, buildów (`dist/`, `.space-build/`), haseł ani loginów. Klucze uczniów w `server/src/actions.ts` zastąpione placeholderem `{{KLUCZ_UCZNIA}}` — przy odtwarzaniu wpisz prawdziwy klucz wyłącznie po stronie serwera swojego panelu, nigdy nie commituj go do repo. Ścieżka zależności `lucide-react` w `package.json`/`bun.lock` zastąpiona `{{SPACE_DEPS}}` (lokalna ścieżka scaffoldingu Muse).
+
+Konfiguracja rodzinna w kodzie zostaje: imiona, klasy/grupa, tenant `katowice`, skale ocen. Login eduVulcan tylko w Secure Vault.
+
+## Wiadomości: tylko nagłówki (2026-12-11)
+
+- Odświeżanie pobiera tylko nagłówki/listę wiadomości, bez treści — we wszystkich profilach.
+- Otwarcie wiadomości nic nie pobiera.
+- Treść pobierana tylko po kliknięciu ikonki odśwież w widoku wiadomości, jeśli użytkownik chce.
+- U Bartka każda wiadomość pokazuje datę i godzinę.
+
+## Status odświeżania 1:1 i szybkie pobieranie (2026-12-11)
+
+- Panele szkolne identyczne: przycisk tekstowy „↻ Odśwież”, „Pobrano: data godzina” w jednej linii, status max 2 krótkie linie, bez akapitów.
+- Diagnoza 2–3 min: klikanie po widokach UI sekcja po sekcji + jedna wspólna przeglądarka/kolejka + pobieranie wszystkich sekcji mimo samych nagłówków.
+- Szybka ścieżka, cel <30 s: wywołania API w zalogowanej sesji (fetch + anty-CSRF), równolegle, sekcje świeże <30 min pomijane, nagłówki + frekwencja dziś, jeden zapis migawki na końcu. Czasu <30 s nie zmierzono end-to-end — do weryfikacji na żywym odświeżeniu.
