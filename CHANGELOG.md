@@ -82,3 +82,10 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Pierwszeństwo na żądanie: natychmiastowy start PRIORYTET + monitoring ustępuje (najpierw kolejki, rutyna pomijana przy żądaniu, jedno krótkie zadanie rutynowe).
 - Badge średniej: stała szerokość i nowrap, wartość w jednej linii bez łamania.
 - Zaktualizowano kod 5 paneli w `code/` (bez haseł, kluczy uczniów, baz i node_modules).
+
+## 2026-12-11 — linia czasów zawijana, brak mrugania i powrotu na Frekwencję
+
+- Ela, Zośka, Ela osobisty, Zofia osobisty: linia czasów odświeżania (kolejka/pobieranie/zapis/łącznie) zawijana i nieucięta, czytelna na telefonie.
+- Brak mrugania: `placeholderData: keepPreviousData` — poprzednie dane zostają podczas odpytywania/odświeżania.
+- Bieżąca zakładka zapamiętywana — brak powrotu na Frekwencję po odświeżeniu/przeładowaniu widoku.
+- Zaktualizowano kod tych 4 paneli w `code/` (bez haseł, kluczy uczniów, baz, node_modules i buildów). Tylko prywatne repo.

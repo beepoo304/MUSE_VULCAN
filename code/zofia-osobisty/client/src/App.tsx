@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
   CalendarDays,
@@ -153,8 +153,35 @@ function storeSeenTaskKeys(keys: string[]): void {
   }
 }
 
+// Bieżąca zakładka jest trzymana w sessionStorage, żeby odświeżanie
+// danych (odpytywanie co 5 s, a w razie przeładowania widoku przez
+// powłokę także remontowanie aplikacji) NIGDY nie wracało na domyślną
+// Frekwencję — panel zostaje na zakładce, na której był użytkownik.
+const TAB_STORAGE_KEY = "zofia-osobisty:active-tab:v1";
+
+function loadStoredTab(): TabId {
+  try {
+    const raw = window.sessionStorage.getItem(TAB_STORAGE_KEY);
+    return TABS.some((t) => t.id === raw) ? (raw as TabId) : "frekwencja";
+  } catch {
+    return "frekwencja";
+  }
+}
+
+function storeTab(id: TabId): void {
+  try {
+    window.sessionStorage.setItem(TAB_STORAGE_KEY, id);
+  } catch {
+    // Brak sessionStorage — zakładka działa wtedy tylko w pamięci.
+  }
+}
+
 export function App() {
-  const [tab, setTab] = useState<TabId>("frekwencja");
+  const [tab, setTabState] = useState<TabId>(loadStoredTab);
+  const setTab = (id: TabId) => {
+    storeTab(id);
+    setTabState(id);
+  };
   // Znacznik nowych zadań: klucze pozycji, które panel już pokazał.
   // null = jeszcze nie wczytano z localStorage. Pierwsze wczytanie ustala
   // bazę (wszystkie bieżące pozycje jako widziane), więc znacznik zapala
@@ -164,6 +191,10 @@ export function App() {
   const snapshot = useQuery({
     queryKey: ["snapshot"],
     queryFn: () => api.getSnapshot({}),
+    // Podczas odświeżania w tle panel pokazuje cały czas poprzednie
+    // dane — nigdy ekran ładowania ani pusty stan — więc widok nie
+    // mruga przy każdym odpytaniu co 5 s.
+    placeholderData: keepPreviousData,
     // Poll for the whole life of a pending refresh — however long the
     // fetch legitimately takes — so one click fetches and the view
     // finishes updating on its own, with no retry click needed (same
@@ -257,24 +288,12 @@ export function App() {
           </p>
         </header>
 
-        {snapshot.isPending ? (
-          <p className="flex items-center justify-center gap-2.5 py-10 text-center text-[var(--dim)]">
-            <Loader2 size={18} className="animate-spin text-[var(--accent)]" aria-hidden />
-            Wczytuję panel Zośki…
-          </p>
-        ) : snapshot.isError ? (
-          <div className="rounded-[var(--radius)] bg-[var(--surface)] p-6 text-center">
-            <p className="font-medium">Nie udało się wczytać danych.</p>
-            <p className="mt-1 text-sm text-[var(--dim)]">Sprawdź połączenie i spróbuj ponownie.</p>
-            <button
-              type="button"
-              onClick={() => snapshot.refetch()}
-              className="mt-4 rounded-full bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--on-accent)]"
-            >
-              Spróbuj ponownie
-            </button>
-          </div>
-        ) : data && !data.hasSnapshot ? (
+        {/* Kolejność gałęzi jest celowa: gdy dane już są, treść zostaje
+            na ekranie ZAWSZE — także gdy odpytanie w tle się nie uda
+            albo trwa. Ekran ładowania i karta błędu pokazują się tylko
+            przed pierwszym wczytaniem, więc odświeżanie nie mruga
+            i nie gubi bieżącej zakładki ani jej stanu. */}
+        {data && !data.hasSnapshot ? (
           <EmptyState />
         ) : data ? (
           <>
@@ -361,7 +380,24 @@ export function App() {
             {tab === "oceny" ? <GradesSection grades={data.grades} averages={data.averages} /> : null}
             {tab === "zadania" ? <TasksSection tasks={data.tasks} /> : null}
           </>
-        ) : null}
+        ) : snapshot.isError ? (
+          <div className="rounded-[var(--radius)] bg-[var(--surface)] p-6 text-center">
+            <p className="font-medium">Nie udało się wczytać danych.</p>
+            <p className="mt-1 text-sm text-[var(--dim)]">Sprawdź połączenie i spróbuj ponownie.</p>
+            <button
+              type="button"
+              onClick={() => snapshot.refetch()}
+              className="mt-4 rounded-full bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--on-accent)]"
+            >
+              Spróbuj ponownie
+            </button>
+          </div>
+        ) : (
+          <p className="flex items-center justify-center gap-2.5 py-10 text-center text-[var(--dim)]">
+            <Loader2 size={18} className="animate-spin text-[var(--accent)]" aria-hidden />
+            Wczytuję panel Zośki…
+          </p>
+        )}
       </main>
     </div>
   );
@@ -378,11 +414,14 @@ export function App() {
 // 10 minut); w trakcie normalnego pobierania zostaje „Odśwież”
 // ze spinnerem.
 //
-// Status odświeżania pod wierszem to co najwyżej DWIE krótkie linie
-// łącznie, bez akapitów wyjaśniających:
+// Status odświeżania pod wierszem jest krótki, bez akapitów
+// wyjaśniających:
 //   ⟳ Pobieram… rozpoczęto 13:10
 //   ◷ W kolejce · zgłoszono 13:10
 //   ⚠ Nie udało się odświeżyć
+// Linia z czasami etapów (kolejka / pobieranie / zapis / łącznie)
+// NIGDY nie jest ucinana — zawija się na kolejne linie i zawsze
+// widać ją w całości.
 // Gdy pobieranie się zakończy, saveSnapshot unieważnia zapytanie,
 // „Pobrano” i „ostatnia aktualizacja” w nagłówku zmieniają się na
 // nowe, a linia statusu znika (refreshPending = false).
@@ -395,8 +434,9 @@ type RefreshTimings = {
 function formatMs(ms: number | null): string {
   return ms === null ? "—" : `${Math.max(0, Math.round(ms / 1000))} s`;
 }
-// Jedna linia statusu, identyczna we wszystkich panelach:
+// Linia czasów etapów odświeżania, identyczna we wszystkich panelach:
 // „✓ Wykonano 13:11 · kolejka 2 s · pobieranie 41 s · zapis 1 s · łącznie 44 s”
+// Wyświetlana w całości — zawija się, nie jest przycinana (bez truncate).
 function timingsLine(t: RefreshTimings | null): string {
   if (!t) return "";
   return ` · kolejka ${formatMs(t.queueMs)} · pobieranie ${formatMs(t.fetchMs)} · zapis ${formatMs(t.saveMs)} · łącznie ${formatMs(t.totalMs)}`;
@@ -471,14 +511,14 @@ function StanRow({
         </p>
       ) : null}
       {terminal ? (
-        <p role="status" className="mt-1.5 truncate whitespace-nowrap text-sm text-[var(--dim)]">
+        <p role="status" className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
           {terminal === "wykonane" ? "✓ Wykonano" : "◐ Częściowo"}
           {completedAt ? ` ${formatCzas(completedAt)}` : ""}
           {timingsLine(timings)}
         </p>
       ) : null}
       {retry ? (
-        <p role="status" className="mt-1.5 truncate whitespace-nowrap text-sm font-medium text-[var(--warn)]">
+        <p role="status" className="mt-1.5 text-sm font-medium leading-relaxed text-[var(--warn)]">
           ⚠ Błąd{completedAt ? ` ${formatCzas(completedAt)}` : ""}{timingsLine(timings)}
         </p>
       ) : null}

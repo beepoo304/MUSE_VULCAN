@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
 CalendarDays,
@@ -265,6 +265,7 @@ function taskKeyOf(t: TaskItem): string {
 }
 
 const SEEN_TASKS_KEY = "ela:seenTaskKeys";
+const TAB_STORAGE_KEY = "ela:activeTab";
 
 // How long a pending refresh row may go unchanged (queued → started →
 // done each bump updatedAt) before the panel treats it as hung. Must
@@ -466,21 +467,52 @@ function formatDurationMs(ms: number): string {
 // --- app shell ------------------------------------------------------------
 
 export function App() {
-  const [tab, setTab] = useState<TabId>("frekwencja");
+  // The active tab survives a remount/reload of the panel (sessionStorage):
+  // a long refresh must never throw the user back to the default
+  // Frekwencja tab — they stay exactly where they were.
+  const [tab, setTab] = useState<TabId>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(TAB_STORAGE_KEY);
+      return TABS.some((t) => t.id === saved) ? (saved as TabId) : "frekwencja";
+    } catch {
+      return "frekwencja";
+    }
+  });
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch {
+      // Storage unavailable — the tab simply lives in component state.
+    }
+  }, [tab]);
   const queryClient = useQueryClient();
-  const snapshot = useQuery({ queryKey: ["snapshot"], queryFn: () => api.getSnapshot({}) });
-  const outbox = useQuery({ queryKey: ["outbox"], queryFn: () => api.listOutbox({}) });
+  // placeholderData keeps the previous snapshot on screen while a
+  // refetch is in flight, so polling during a refresh never blanks the
+  // panel (no flicker, no full-screen loader coming back).
+  const snapshot = useQuery({
+    queryKey: ["snapshot"],
+    queryFn: () => api.getSnapshot({}),
+    placeholderData: keepPreviousData,
+  });
+  const outbox = useQuery({
+    queryKey: ["outbox"],
+    queryFn: () => api.listOutbox({}),
+    placeholderData: keepPreviousData,
+  });
   const bodyRequestsQuery = useQuery({
     queryKey: ["bodyRequests"],
     queryFn: () => api.listMessageBodyRequests({}),
+    placeholderData: keepPreviousData,
   });
   const deleteRequestsQuery = useQuery({
     queryKey: ["deleteRequests"],
     queryFn: () => api.listMessageDeleteRequests({}),
+    placeholderData: keepPreviousData,
   });
   const refreshRequestsQuery = useQuery({
     queryKey: ["refreshRequests"],
     queryFn: () => api.listRefreshRequests({}),
+    placeholderData: keepPreviousData,
   });
   const data = useMemo(
     () => (snapshot.data ? adaptSnapshot(snapshot.data) : undefined),
@@ -544,16 +576,25 @@ export function App() {
     pendingRefresh === null && latestRefresh !== null && latestRefresh.status === "czesciowo"
       ? latestRefresh
       : null;
-  // Total time of the newest fully completed refresh, shown in the
-  // „Pobrano” line while it still describes that refresh's snapshot.
-  const lastRefreshTotalMs =
+  // Stage times of the newest fully completed refresh (kolejka /
+  // pobieranie / zapis / łącznie), shown under the „Pobrano” line while
+  // it still describes that refresh's snapshot.
+  const lastRefreshStages =
     latestRefresh !== null &&
     latestRefresh.status === "wykonane" &&
+    latestRefresh.queueMs !== null &&
+    latestRefresh.fetchMs !== null &&
+    latestRefresh.saveMs !== null &&
     latestRefresh.totalMs !== null &&
     latestRefresh.finishedAt !== null &&
     snapshotFetchedAt !== null &&
     Math.abs(new Date(latestRefresh.finishedAt).getTime() - new Date(snapshotFetchedAt).getTime()) < 10000
-      ? latestRefresh.totalMs
+      ? {
+          queueMs: latestRefresh.queueMs,
+          fetchMs: latestRefresh.fetchMs,
+          saveMs: latestRefresh.saveMs,
+          totalMs: latestRefresh.totalMs,
+        }
       : null;
   // Any queued work (refresh, body fetch, reply, excuse, deletion) is now
   // executed right away by an agent task started at click time; while any
@@ -734,7 +775,7 @@ export function App() {
                     lastRefreshPartial !== null
                       ? { totalMs: lastRefreshPartial.totalMs, sections: lastRefreshPartial.sections }
                       : null,
-                  lastTotalMs: lastRefreshTotalMs,
+                  lastStages: lastRefreshStages,
                   onRefresh: () => requestRefresh.mutate(),
                 }}
               />
@@ -755,8 +796,10 @@ export function App() {
 // Status row at the top of the Wiadomości view — refreshing is a
 // messages-first, purely manual action: nothing is fetched until the
 // user taps „Odśwież” here. On the left, WHEN the displayed data was
-// downloaded ("Pobrano: dd.MM.yyyy HH:mm" = the snapshot's fetchedAt),
-// always on one line; on the right the text button „↻ Odśwież”. The
+// downloaded ("Pobrano: dd.MM.yyyy HH:mm" = the snapshot's fetchedAt);
+// on the right the text button „↻ Odśwież”. Under it, the last completed
+// refresh's stage times (kolejka / pobieranie / zapis / łącznie) wrap
+// segment by segment — never cut off at the screen edge. The
 // button is blocked only by its own click in flight, never by a pending
 // refresh; it reads „Odśwież” normally and becomes „Ponów” only after a
 // failed or stale (hung, older than 10 min) refresh — the server then
@@ -787,8 +830,9 @@ type RefreshControls = {
   failed: boolean;
   // Newest refresh ended partial (fetch limit): total time + sections.
   partial: { totalMs: number | null; sections: string } | null;
-  // Total time of the newest completed refresh, for the „Pobrano” line.
-  lastTotalMs: number | null;
+  // Stage times of the newest completed refresh, for the timing line
+  // under „Pobrano” (kolejka / pobieranie / zapis / łącznie).
+  lastStages: { queueMs: number; fetchMs: number; saveMs: number; totalMs: number } | null;
   onRefresh: () => void;
 };
 
@@ -804,7 +848,7 @@ function StanRow({
   sending,
   failed,
   partial,
-  lastTotalMs,
+  lastStages,
   onRefresh,
 }: RefreshControls) {
   const fetching = (pending || sending) && !stale;
@@ -820,9 +864,8 @@ function StanRow({
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <p className="whitespace-nowrap text-sm text-[var(--dim)]">
+        <p className="min-w-0 text-sm text-[var(--dim)]">
           {fetchedAt ? `Pobrano: ${formatStan(fetchedAt)}` : "Brak danych"}
-          {!fetching && lastTotalMs !== null ? ` · trwało ${formatDurationMs(lastTotalMs)}` : ""}
         </p>
         <button
           type="button"
@@ -835,35 +878,49 @@ function StanRow({
           {retry ? "Ponów" : "Odśwież"}
         </button>
       </div>
-      {queued ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+      {!fetching && lastStages !== null ? (
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm tabular-nums text-[var(--dim)]">
           <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
-          W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}
+          <span className="whitespace-nowrap">kolejka {formatDurationMs(lastStages.queueMs)}</span>
+          <span aria-hidden>·</span>
+          <span className="whitespace-nowrap">pobieranie {formatDurationMs(lastStages.fetchMs)}</span>
+          <span aria-hidden>·</span>
+          <span className="whitespace-nowrap">zapis {formatDurationMs(lastStages.saveMs)}</span>
+          <span aria-hidden>·</span>
+          <span className="whitespace-nowrap">łącznie {formatDurationMs(lastStages.totalMs)}</span>
+        </p>
+      ) : null}
+      {queued ? (
+        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm text-[var(--dim)]">
+          <Clock size={14} className="shrink-0 text-[var(--amber)]" aria-hidden />
+          <span className="min-w-0">W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}</span>
         </p>
       ) : null}
       {downloading && !saving ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm text-[var(--dim)]">
           <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          Pobieram…{startedLabel ? ` · rozpoczęto ${formatTime(startedLabel)}` : ""}
-          {elapsedMs !== null ? ` · trwa ${formatDurationMs(elapsedMs)}` : ""}
+          <span className="min-w-0">
+            Pobieram…{startedLabel ? ` · rozpoczęto ${formatTime(startedLabel)}` : ""}
+            {elapsedMs !== null ? ` · trwa ${formatDurationMs(elapsedMs)}` : ""}
+          </span>
         </p>
       ) : null}
       {saving ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm text-[var(--dim)]">
+        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm text-[var(--dim)]">
           <Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
-          Zapisuję…{fetchMs !== null ? ` · pobieranie trwało ${formatDurationMs(fetchMs)}` : ""}
+          <span className="min-w-0">Zapisuję…{fetchMs !== null ? ` · pobieranie trwało ${formatDurationMs(fetchMs)}` : ""}</span>
         </p>
       ) : null}
       {showPartial ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[var(--amber)]">
+        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm font-medium text-[var(--amber)]">
           <TriangleAlert size={14} className="shrink-0" aria-hidden />
-          Częściowo pobrano{partial?.totalMs != null ? ` · łącznie ${formatDurationMs(partial.totalMs)}` : ""}
+          <span className="min-w-0">Częściowo pobrano{partial?.totalMs != null ? ` · łącznie ${formatDurationMs(partial.totalMs)}` : ""}</span>
         </p>
       ) : null}
       {showFailure ? (
-        <p role="status" className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[var(--warn)]">
+        <p role="status" className="mt-1.5 flex items-center gap-2 text-sm font-medium text-[var(--warn)]">
           <TriangleAlert size={14} className="shrink-0" aria-hidden />
-          Nie udało się odświeżyć
+          <span className="min-w-0">Nie udało się odświeżyć</span>
         </p>
       ) : null}
     </div>

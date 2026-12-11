@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
 CalendarDays,
@@ -165,6 +165,7 @@ function taskKeyOf(t: TaskItem): string {
 }
 
 const SEEN_TASKS_KEY = "zoska:seenTaskKeys";
+const ACTIVE_TAB_KEY = "zoska:activeTab";
 
 function unreadCount(data: Snapshot): number {
   return data.messages.filter((m) => !m.read && !m.inTrash).length;
@@ -173,11 +174,35 @@ function unreadCount(data: Snapshot): number {
 // --- app shell ------------------------------------------------------------
 
 export function App() {
-  const [tab, setTab] = useState<TabId>("frekwencja");
+  // The active tab persists in sessionStorage: a refresh runs for
+  // minutes with constant polling, and if the view ever remounts or
+  // the frame reloads mid-refresh, the user lands back on the tab they
+  // were on — never bounced to the default Frekwencja tab.
+  const [tab, setTabState] = useState<TabId>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(ACTIVE_TAB_KEY);
+      return TABS.some((t) => t.id === saved) ? (saved as TabId) : "frekwencja";
+    } catch {
+      return "frekwencja";
+    }
+  });
+  const setTab = (next: TabId) => {
+    setTabState(next);
+    try {
+      window.sessionStorage.setItem(ACTIVE_TAB_KEY, next);
+    } catch {
+      // Storage unavailable — the tab simply lives in state.
+    }
+  };
   const queryClient = useQueryClient();
   const snapshot = useQuery({
     queryKey: ["snapshot"],
     queryFn: () => api.getSnapshot({}),
+    // Keep the previous snapshot on screen while a refetch is in
+    // flight: during a refresh the panel polls every few seconds, and
+    // without this the content flashed out to the loading/blank state
+    // on every cycle (the visible "mruganie").
+    placeholderData: keepPreviousData,
     // Poll for the whole life of a pending refresh — however long the
     // fetch legitimately takes — so one click fetches and the view
     // finishes updating on its own, with no retry click needed. (The
@@ -186,7 +211,11 @@ export function App() {
     // 10-minute stale threshold.)
     refetchInterval: (query) => (query.state.data?.refreshPending ? 5000 : false),
   });
-  const outbox = useQuery({ queryKey: ["outbox"], queryFn: () => api.getOutbox({}) });
+  const outbox = useQuery({
+    queryKey: ["outbox"],
+    queryFn: () => api.getOutbox({}),
+    placeholderData: keepPreviousData,
+  });
   const data = snapshot.data;
   const replies = outbox.data?.replies ?? [];
   const excuses = outbox.data?.excuses ?? [];
@@ -428,25 +457,26 @@ export function App() {
 // the server then drops the stuck request and starts a fresh one with
 // a new dedupe key.
 //
-// The live status under the row is exactly ONE short line — an icon
-// plus "Pobieram… rozpoczęto HH:mm · trwa N s" (the elapsed fetch time
+// The live status under the row is one short status — an icon plus
+// "Pobieram… rozpoczęto HH:mm · trwa N s" (the elapsed fetch time
 // comes from the stage timestamps the task reports via
 // markRefreshStage/heartbeat; the fetch stage has a hard 90 s limit,
 // after which the task saves partially), "W kolejce · zgłoszono
-// HH:mm" or "Zapisuję… rozpoczęto HH:mm" — with no explanatory second
-// line, so the layout never shifts while a refresh runs. After an
-// error or a hang the line reads "⚠ Nie udało się odświeżyć"; after a
-// partial save (fetch limit hit, some sections not updated) it reads
-// "⚠ Pobrano częściowo" — merged with that refresh's stage times on
-// the SAME line, in the terse ela-osobisty format (total first as a
-// bare "125s", then "kol. / pob. / zap."), so the total appears only
-// once and the partial status never takes a second line. When the
-// fetch finishes fully, the pending request resolves, the status
-// disappears and "Pobrano" (like the header's "ostatnia aktualizacja")
-// shows the new snapshot time; in its place one line shows the stage
-// durations of that refresh, computed in code from the stage
-// timestamps the task reported (kolejka / pobieranie / zapis /
-// łącznie, in seconds).
+// HH:mm" or "Zapisuję… rozpoczęto HH:mm" — with no explanatory extra
+// text. After an error or a hang it reads "⚠ Nie udało się
+// odświeżyć"; after a partial save (fetch limit hit, some sections
+// not updated) it reads "⚠ Pobrano częściowo" — merged with that
+// refresh's stage times, in the terse ela-osobisty format (total
+// first as a bare "125s", then "kol. / pob. / zap."), so the total
+// appears only once. When the fetch finishes fully, the pending
+// request resolves, the status disappears and "Pobrano" (like the
+// header's "ostatnia aktualizacja") shows the new snapshot time; in
+// its place the stage durations of that refresh appear, computed in
+// code from the stage timestamps the task reported (kolejka /
+// pobieranie / zapis / łącznie, in seconds). Status and timing text
+// WRAPS at segment boundaries instead of running on one nowrap line:
+// the full timings string is wider than a phone screen and its tail
+// used to be clipped off the right edge, unreadable.
 function secondsOf(ms: number): string {
   return `${Math.max(0, Math.round(ms / 1000))} s`;
 }
@@ -496,10 +526,10 @@ function StanRow({
   const fetchElapsedS = fetchStamp
     ? Math.max(0, Math.round((Date.now() - new Date(fetchStamp).getTime()) / 1000))
     : null;
-  // Terse one-line stage summary in the ela-osobisty format — total
-  // first as a bare "125s", then the measured stages abbreviated
-  // ("kol. / pob. / zap."). Merged into the partial line below, so a
-  // partial refresh is exactly one line and the total shows once.
+  // Terse stage summary in the ela-osobisty format — total first as
+  // a bare "125s", then the measured stages abbreviated
+  // ("kol. / pob. / zap."). Merged into the partial status below, so
+  // the total shows once; the status text wraps when it needs to.
   const stageSummary = timings
     ? [
         timings.totalMs !== null ? stageSecs(timings.totalMs) : null,
@@ -510,12 +540,16 @@ function StanRow({
         .filter(Boolean)
         .join(" · ")
     : "";
-  // Stage durations of the last finished refresh, one line, shown
-  // until the next refresh starts (the live status lines above take
-  // the slot while one is running). Shown for the wykonane and blad
-  // terminal states — a partial refresh folds its stage times into
-  // the "Pobrano częściowo" line instead, so it stays one line.
-  const doneTimings =
+  // Stage durations of the last finished refresh, shown until the
+  // next refresh starts (the live status lines above take the slot
+  // while one is running). Shown for the wykonane and blad terminal
+  // states — a partial refresh folds its stage times into the
+  // "Pobrano częściowo" line instead. Rendered as segments that WRAP
+  // at the "·" boundaries (see the JSX below): the full
+  // "kolejka … · pobieranie … · zapis … · łącznie …" text is wider
+  // than a phone screen, and as a single nowrap line its tail
+  // ("łącznie …") was clipped off the right edge.
+  const doneTimingParts =
     !pending &&
     (status === "wykonane" || status === "blad") &&
     timings &&
@@ -525,9 +559,7 @@ function StanRow({
           timings.fetchMs !== null ? `pobieranie ${secondsOf(timings.fetchMs)}` : null,
           timings.saveMs !== null ? `zapis ${secondsOf(timings.saveMs)}` : null,
           `łącznie ${secondsOf(timings.totalMs)}`,
-        ]
-          .filter(Boolean)
-          .join(" · ")
+        ].filter((p): p is string => p !== null)
       : null;
   return (
     <div>
@@ -547,14 +579,14 @@ function StanRow({
         </button>
       </div>
       {queued ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-xs text-[var(--dim)]">
-          <Clock size={13} className="shrink-0 text-[var(--amber)]" aria-hidden />
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+          <Clock size={13} className="mt-0.5 shrink-0 text-[var(--amber)]" aria-hidden />
           <span>W kolejce{requestedAt ? ` · zgłoszono ${formatTime(requestedAt)}` : ""}</span>
         </p>
       ) : null}
       {downloading ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-xs text-[var(--dim)]">
-          <Loader2 size={13} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+          <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
           <span>
             Pobieram…{fetchStamp ? ` rozpoczęto ${formatTime(fetchStamp)}` : ""}
             {fetchElapsedS !== null ? ` · trwa ${fetchElapsedS} s` : ""}
@@ -562,28 +594,35 @@ function StanRow({
         </p>
       ) : null}
       {saving ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-xs text-[var(--dim)]">
-          <Loader2 size={13} className="shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+          <Loader2 size={13} className="mt-0.5 shrink-0 animate-spin text-[var(--accent)]" aria-hidden />
           <span>Zapisuję…{saveStartedAt ? ` rozpoczęto ${formatTime(saveStartedAt)}` : ""}</span>
         </p>
       ) : null}
       {partial ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-[11px] font-medium text-[var(--warn)]">
-          <TriangleAlert size={12} className="shrink-0" aria-hidden />
-          <span className="truncate">
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs font-medium leading-relaxed text-[var(--warn)]">
+          <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
             Pobrano częściowo{stageSummary ? ` · ${stageSummary}` : ""}
           </span>
         </p>
       ) : null}
-      {doneTimings ? (
-        <p className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-[11px] text-[var(--dim)]">
-          <Clock size={12} className="shrink-0" aria-hidden />
-          <span>{doneTimings}</span>
+      {doneTimingParts ? (
+        <p className="mt-1.5 flex items-start gap-1.5 text-left text-xs leading-relaxed text-[var(--dim)]">
+          <Clock size={13} className="mt-0.5 shrink-0" aria-hidden />
+          <span className="flex flex-wrap items-baseline gap-x-1.5">
+            {doneTimingParts.map((part, i) => (
+              <span key={part} className="whitespace-nowrap">
+                {i > 0 ? <span className="mr-1.5" aria-hidden>·</span> : null}
+                {part}
+              </span>
+            ))}
+          </span>
         </p>
       ) : null}
       {errored ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-left text-xs font-medium text-[var(--warn)]">
-          <TriangleAlert size={13} className="shrink-0" aria-hidden />
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-left text-xs font-medium leading-relaxed text-[var(--warn)]">
+          <TriangleAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
           <span>Nie udało się odświeżyć</span>
         </p>
       ) : null}

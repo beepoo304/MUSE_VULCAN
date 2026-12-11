@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
   ArrowUpDown,
@@ -323,17 +323,60 @@ function storeSeenTaskKeys(keys: string[]): void {
   }
 }
 
+// Bieżąca zakładka jest zapisywana przy każdej zmianie (z czasem
+// zapisu). Po ewentualnym przeładowaniu widoku w trakcie odświeżania
+// panel wraca na tę samą zakładkę zamiast na domyślną Frekwencję —
+// ale tylko gdy zapis jest świeży (15 minut), żeby zwykłe otwarcie
+// panelu nadal zaczynało od Frekwencji.
+const TAB_STORAGE_KEY = "ela-osobisty:active-tab:v1";
+const TAB_RESTORE_WINDOW_MS = 15 * 60 * 1000;
+
+function loadStoredTab(): TabId {
+  try {
+    const raw = window.localStorage.getItem(TAB_STORAGE_KEY);
+    if (!raw) return "frekwencja";
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return "frekwencja";
+    const { tab, at } = parsed as { tab?: unknown; at?: unknown };
+    if (
+      typeof tab === "string" &&
+      TABS.some((t) => t.id === tab) &&
+      typeof at === "number" &&
+      Date.now() - at < TAB_RESTORE_WINDOW_MS
+    ) {
+      return tab as TabId;
+    }
+  } catch {
+    // Brak dostępu do localStorage — zakładka działa tylko w sesji.
+  }
+  return "frekwencja";
+}
+
+function storeActiveTab(tab: TabId): void {
+  try {
+    window.localStorage.setItem(TAB_STORAGE_KEY, JSON.stringify({ tab, at: Date.now() }));
+  } catch {
+    // Brak dostępu do localStorage — zakładka działa tylko w sesji.
+  }
+}
+
 export function App() {
-  const [tab, setTab] = useState<TabId>("frekwencja");
+  const [tab, setTab] = useState<TabId>(loadStoredTab);
   // Znacznik nowych zadań: klucze pozycji, które panel już pokazał.
   // null = jeszcze nie wczytano z localStorage. Pierwsze wczytanie ustala
   // bazę (wszystkie bieżące pozycje jako widziane), więc znacznik zapala
   // się dopiero, gdy w kolejnej migawce pojawi się coś faktycznie nowego.
   const [seenTaskKeys, setSeenTaskKeys] = useState<string[] | null>(null);
   const queryClient = useQueryClient();
+  useEffect(() => {
+    storeActiveTab(tab);
+  }, [tab]);
   const snapshot = useQuery({
     queryKey: ["snapshot"],
     queryFn: () => api.getSnapshot({}),
+    // Podczas odświeżania w tle widok pokazuje poprzednie dane aż do
+    // nadejścia nowych — bez pustego mrugnięcia i bez ekranu ładowania.
+    placeholderData: keepPreviousData,
     // Poll for the whole life of a pending refresh — however long the
     // fetch legitimately takes — so one click fetches and the view
     // finishes updating on its own, with no retry click needed (same
@@ -527,16 +570,16 @@ export function App() {
 // line — "◷ W kolejce · zgłoszono HH:MM", "⟳ Pobieram… rozpoczęto
 // HH:MM", after a hang/failure "⚠ Nie udało się odświeżyć" with the
 // button switched to "↻ Ponów" in the same place, after a partial
-// save "⚠ Częściowo …", and after a full refresh one line with the
-// measured stage times in a compact form that must fit ONE line on a
-// phone even in the longest case (partial + all four measurements):
-// "125s · kol. 8s · pob. 110s · zap. 3s" at 11px, nowrap. No
+// save "⚠ Zapisano częściowo …", and after a refresh a line with the
+// measured stage times in full words — "kolejka 26 s · pobieranie
+// 74 s · zapis 28 s · łącznie 128 s" — never truncated: it wraps to a
+// second line when it does not fit, at a readable text-sm size. No
 // explanatory paragraphs. The status shows
 // from the click itself: while the request mutation is still in
 // flight, the queued line already renders with the click time as
 // "zgłoszono".
 function fmtStageSecs(ms: number | null): string | null {
-  return ms === null ? null : `${Math.max(0, Math.round(ms / 1000))}s`;
+  return ms === null ? null : `${Math.max(0, Math.round(ms / 1000))} s`;
 }
 
 function StanRow({
@@ -586,15 +629,15 @@ function StanRow({
     done && !sending && !showQueued && !downloading && !showFailed && !showPartial;
   const queuedAt = requestedAt ?? (showQueued ? sendingAt : null);
   const startedAtLabel = startedAt ?? requestedAt;
-  // One-line stage summary, deliberately terse so the longest case
-  // (partial save + all four measurements) still fits one phone-width
-  // line: „125s · kol. 8s · pob. 110s · zap. 3s" — total first, then
-  // kolejka / pobieranie / zapis; only the stages actually measured.
+  // Podsumowanie czasów etapów pełnymi słowami, w kolejności przebiegu
+  // odświeżania: kolejka / pobieranie / zapis / łącznie — tylko etapy
+  // faktycznie zmierzone. Linia NIE jest ucinana: zawija się na drugą
+  // linijkę, gdy się nie mieści, i zawsze pokazuje wszystkie czasy.
   const stageParts = [
-    timings.totalMs !== null ? fmtStageSecs(timings.totalMs) : null,
-    timings.queueMs !== null ? `kol. ${fmtStageSecs(timings.queueMs)}` : null,
-    timings.fetchMs !== null ? `pob. ${fmtStageSecs(timings.fetchMs)}` : null,
-    timings.saveMs !== null ? `zap. ${fmtStageSecs(timings.saveMs)}` : null,
+    timings.queueMs !== null ? `kolejka ${fmtStageSecs(timings.queueMs)}` : null,
+    timings.fetchMs !== null ? `pobieranie ${fmtStageSecs(timings.fetchMs)}` : null,
+    timings.saveMs !== null ? `zapis ${fmtStageSecs(timings.saveMs)}` : null,
+    timings.totalMs !== null ? `łącznie ${fmtStageSecs(timings.totalMs)}` : null,
   ].filter((p): p is string => p !== null);
   const stageSummary = stageParts.join(" · ");
   return (
@@ -637,18 +680,18 @@ function StanRow({
         </p>
       ) : null}
       {showPartial ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-[var(--warn)]">
-          <TriangleAlert size={12} className="shrink-0" aria-hidden />
-          <span className="truncate">
-            Częściowo{completedAt ? ` ${formatTime(completedAt)}` : ""}
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-sm font-medium leading-snug text-[var(--warn)]">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            Zapisano częściowo{completedAt ? ` ${formatTime(completedAt)}` : ""}
             {stageSummary ? ` · ${stageSummary}` : ""}
           </span>
         </p>
       ) : null}
       {showDone && stageSummary ? (
-        <p role="status" className="mt-1.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] text-[var(--dim)]">
-          <Check size={12} className="shrink-0 text-[var(--mint)]" aria-hidden />
-          <span className="truncate">Odświeżono · {stageSummary}</span>
+        <p role="status" className="mt-1.5 flex items-start gap-1.5 text-sm leading-snug text-[var(--dim)]">
+          <Check size={14} className="mt-0.5 shrink-0 text-[var(--mint)]" aria-hidden />
+          <span>Odświeżono · {stageSummary}</span>
         </p>
       ) : null}
     </div>

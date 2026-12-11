@@ -161,3 +161,10 @@ Konfiguracja rodzinna w kodzie zostaje: imiona, klasy/grupa, tenant `katowice`, 
 - Pierwszeństwo: zadanie na żądanie startuje od razu po kliknięciu (PRIORYTET). `spawnTask` nie ma opcji priorytetu i nie wywłaszcza trwającego zadania; rzeczywiste pierwszeństwo działa przez ustępowanie monitoringu: monitoring najpierw sprawdza kolejki, przy oczekującym/w trakcie żądaniu obsługuje tylko je i pomija rutynę w całości, rutyna to jedno krótkie zadanie (<5 min) tylko po terminie.
 - Badge średniej na planie lekcji: stała szerokość, `nowrap`, wartość zawsze w jednej linii (np. 2.88), wyrównanie w pionie; lekcje bez średniej mają pusty slot tej samej szerokości.
 - Zmierzony przykład (Zośka, prawdziwe odświeżenie przed naprawą limitu): kolejka 7,7 s, pobieranie 182,9 s, łącznie 190,6 s. Po naprawie pobieranie jest ucinane limitem 90 s zapisem częściowym; czasu <30 s nadal nie zmierzono end-to-end.
+
+## Linia czasów zawijana, brak mrugania i powrotu na Frekwencję (2026-12-11)
+
+- Panele Ela, Zośka, Ela osobisty i Zofia osobisty: linia czasów odświeżania (kolejka / pobieranie / zapis / łącznie) zawija się segmentami i nie jest ucinana na krawędzi ekranu.
+- Brak mrugania podczas odświeżania: zapytania mają `placeholderData: keepPreviousData` — poprzednie dane zostają na ekranie do nadejścia nowych.
+- Bieżąca zakładka jest zapamiętywana (storage przeglądarki) — odświeżenie/przeładowanie widoku nie wraca na domyślną Frekwencję.
+- Zaktualizowano `code/ela`, `code/zoska`, `code/ela-osobisty`, `code/zofia-osobisty` (`client/src/App.tsx`, DATA-PLAN paneli osobistych). Bez haseł, kluczy uczniów (placeholder), baz `app.db`, `node_modules` i buildów.
