@@ -89,3 +89,9 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Brak mrugania: `placeholderData: keepPreviousData` — poprzednie dane zostają podczas odpytywania/odświeżania.
 - Bieżąca zakładka zapamiętywana — brak powrotu na Frekwencję po odświeżeniu/przeładowaniu widoku.
 - Zaktualizowano kod tych 4 paneli w `code/` (bez haseł, kluczy uczniów, baz, node_modules i buildów). Tylko prywatne repo.
+
+## 2026-12-11 — mruganie co kilka chwil podczas odświeżania (wszystkie panele)
+
+- Bartek, Ela, Zośka, Ela osobisty, Zofia osobisty: linia statusu odświeżania ma stałą, zawsze zarezerwowaną wysokość (slot na dwie linie), więc zmiany faz (kolejka/pobieranie/zapis/wykonano) nie przesuwają treści przy odpytywaniu co 5 s.
+- Poprzednie dane zostają na ekranie podczas refetch (`placeholderData: keepPreviousData`); ekran ładowania/błędu tylko przy braku danych; zakładka zapamiętywana, brak remountu zależnego od `fetchedAt`.
+- Bez zmian logiki pobierania. Tylko prywatne repo.

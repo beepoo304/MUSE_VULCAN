@@ -168,3 +168,7 @@ Konfiguracja rodzinna w kodzie zostaje: imiona, klasy/grupa, tenant `katowice`, 
 - Brak mrugania podczas odświeżania: zapytania mają `placeholderData: keepPreviousData` — poprzednie dane zostają na ekranie do nadejścia nowych.
 - Bieżąca zakładka jest zapamiętywana (storage przeglądarki) — odświeżenie/przeładowanie widoku nie wraca na domyślną Frekwencję.
 - Zaktualizowano `code/ela`, `code/zoska`, `code/ela-osobisty`, `code/zofia-osobisty` (`client/src/App.tsx`, DATA-PLAN paneli osobistych). Bez haseł, kluczy uczniów (placeholder), baz `app.db`, `node_modules` i buildów.
+
+## Mruganie podczas odświeżania — naprawa (2026-12-11)
+
+We wszystkich 5 panelach linia statusu odświeżania ma stałą zarezerwowaną wysokość, poprzednie dane zostają podczas odpytywania co 5 s (`keepPreviousData`), ekran ładowania pokazuje się tylko przed pierwszym wczytaniem, a bieżąca zakładka nie resetuje się.
