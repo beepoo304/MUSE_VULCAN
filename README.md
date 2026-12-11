@@ -34,18 +34,18 @@ Ustaw monitoring w tle niezależnie od telefonu użytkownika. Używaj zalogowane
 - Wiadomości dzieci: co ok. **15 min**.
 - Oceny, zadania, sprawdziany i plan dziewczynek: co ok. **30 min**.
 - Frekwencja Eli i Zośki osobno według planu każdej: **dwa sprawdzenia co 5 min od początku każdej lekcji**, potem cisza do następnej lekcji. Nauczyciele wpisują frekwencję na początku lekcji.
-- Odświeżanie na żądanie, pobranie treści pojedynczej wiadomości ikonką odśwież w jej widoku, odpowiedzi, usunięcia i usprawiedliwienia: **od razu po kliknięciu** w panelu (akcja panelu natychmiast uruchamia zadanie agenta pobierające dane z eduVulcan); monitoring co **5 min** jest tylko zabezpieczeniem kolejek, gdyby zadanie nie wystartowało.
+- Odświeżanie na żądanie, treści, odpowiedzi, usunięcia i usprawiedliwienia: **od razu po kliknięciu** w panelu (akcja panelu natychmiast uruchamia zadanie agenta pobierające dane z eduVulcan); monitoring co **5 min** jest tylko zabezpieczeniem kolejek, gdyby zadanie nie wystartowało.
 
 Powiadomienia tylko o zmianach: wejście/wyjście Bartka, nowa wiadomość, nowa ocena, nieobecność/spóźnienie, nowe zadanie/sprawdzian/kartkówka, zmiana w planie, wysłana odpowiedź, błąd. Bez okresowych podsumowań, bez powielania, krótko tekstem, bez głosówek i bez zbędnych komentarzy. Gdy nic się nie zmieniło i kolejki puste — cisza.
 
 Rozwiązania oszczędne tokenowo: skrypty w tle bez modelu tam, gdzie się da; model głównie przy zmianie/alarmie. Przy długiej pracy raportuj postęp/procent.
 
-## Kolejki paneli (wszystkie panele)
+## Kolejki paneli rodzicielskich
 
-- We wszystkich panelach (rodzicielskich i osobistych, przedszkolnym i szkolnych) odświeżanie pobiera **tylko nagłówki/listę wiadomości, bez treści**, oraz pozostałe dane panelu; zapisuje migawkę. Odświeżanie nie pobiera treści żadnych wiadomości z listy.
-- Treść wiadomości pobiera się **dopiero na żądanie, ikonką odśwież w widoku pojedynczej wiadomości**; dopiero wtedy oznacz ją jako przeczytaną także w eduVulcan. Samo otwarcie widoku wiadomości nie pobiera jej treści.
+- Odświeżenie w skrzynce odbiorczej pobiera naraz listę wiadomości, treści wszystkich wiadomości z listy i pozostałe dane panelu; zapisuje migawkę.
+- Otwarcie wiadomości pokazuje treść od razu i oznacza ją jako przeczytaną także w eduVulcan.
 - Odpowiedź: zwykły przycisk „Wyślij”, bez dodatkowego potwierdzania. Wysyłaj od razu, zweryfikuj w wysłanych eduVulcan i dopiero wtedy oznacz „Wysłana”.
-- Kasowanie do Kosza ze statusem usunięcia w eduVulcan; podgląd treści tylko, jeśli treść pobrano wcześniej na żądanie. Usunięta nie wraca przy kolejnych pobraniach.
+- Kasowanie do Kosza ze statusem usunięcia w eduVulcan i podglądem treści. Usunięta nie wraca przy kolejnych pobraniach.
 - Usprawiedliwienia wysyłaj tylko, gdy rodzic utworzył je w panelu.
 
 ## Wygląd i układ
@@ -78,7 +78,7 @@ Do średniej wchodzą tylko wpisy liczbowe o wadze >0, niezastąpione poprawą. 
 
 Zadania: filtry, „Nadchodzące (N)”, etykiety Dziś/Jutro, badge nowych na zakładce znika po otwarciu. Informuj o nowych sprawdzianach/kartkówkach/zadaniach.
 
-Wiadomości rodzicielskie: Odebrane / Wysłane / Kosz, szukaj, „✎ Napisz”, awatary. We wszystkich panelach odświeżanie pobiera tylko nagłówki/listę wiadomości bez treści; treść pobiera się dopiero na żądanie ikonką odśwież w widoku pojedynczej wiadomości.
+Wiadomości rodzicielskie: Odebrane / Wysłane / Kosz, szukaj, „✎ Napisz”, awatary.
 
 Bartek: karta „Dzisiaj” wejście/wyjście, zakładki Wejście/Wyjście, Wiadomości (Odebrane/Kosz), te same zasady odświeżania, odpowiedzi i kasowania.
 
@@ -86,7 +86,7 @@ Bartek: karta „Dzisiaj” wejście/wyjście, zakładki Wejście/Wyjście, Wiad
 
 Przeglądarka i sesja eduVulcan są jedne i wspólne dla zadań na żądanie oraz rutynowego monitoringu — zadanie uruchomione wcześniej blokuje późniejsze. Dlatego:
 
-- Kliknięcie „Odśwież” (i ikonka odśwież treści w widoku pojedynczej wiadomości, odpowiedź, usunięcie, usprawiedliwienie) ma **pierwszeństwo przed rutynowym monitoringiem**. Zadanie panelu startuje od razu, z oznaczeniem PRIORYTET.
+- Kliknięcie „Odśwież” (i treść, odpowiedź, usunięcie, usprawiedliwienie) ma **pierwszeństwo przed rutynowym monitoringiem**. Zadanie panelu startuje od razu, z oznaczeniem PRIORYTET.
 - Przebieg monitoringu zaczyna od sprawdzenia kolejek na żądanie, jeszcze przed przeglądarką. Jeśli cokolwiek oczekuje, obsługuje **wyłącznie to** i kończy przebieg; rutynę pomija w całości (wykona ją następny przebieg).
 - Rutyna obejmuje tylko sprawdzenia, których termin minął, w jednym krótkim zadaniu przeglądarki (cel: zwolnić przeglądarkę w <5 min). Żadnego pełnego przeglądu wszystkich dzieci co 5 min.
 - Przed kolejnym krokiem rutynowym monitoring ponownie sprawdza kolejki; nowe żądanie przerywa rutynę.
@@ -109,5 +109,16 @@ Pełna historia po polsku: [`CHANGELOG.md`](CHANGELOG.md).
 
 - Wszystkie profile: rodzicielskie i osobiste.
 - Porównanie z migawką, tylko nowe/zmienione dane.
-- Odświeżanie pobiera tylko nagłówki/listę wiadomości, bez treści; treść pobiera się dopiero na żądanie ikonką odśwież w widoku pojedynczej wiadomości. Wiadomości z już pobraną treścią nie są otwierane ponownie.
+- Wiadomości z treścią nieotwierane ponownie.
 - Średnie pobierane z eduVulcan, nie liczone przez agenta.
+
+## Ujednolicony status odświeżania (2026-12-11)
+
+- Wzorzec: panel Zośki. Ela, Zośka, Ela osobisty i Zofia osobisty mają identyczny nagłówek, status i układ.
+- Nagłówek: „Dziennik eduVulcan · ostatnia aktualizacja: DD.MM.RRRR GG:MM”.
+- Pod zakładkami: „Pobrano: DD.MM.RRRR GG:MM” i przycisk „Odśwież” po prawej. Nie „Stan na …”.
+- Status odświeżania: jedna kolumna wyrównana do lewej, mała czcionka, krótkie linie:
+  - „⟳ Pobieram z eduVulcan…” / „Rozpoczęto: DD.MM.RRRR GG:MM”, albo
+  - „◷ W kolejce” / „Zgłoszono: DD.MM.RRRR GG:MM”.
+- Tekst statusu nie rozjeżdża się na dwie kolumny i nie jest rozciągany; ikona w linii z tekstem, data w osobnej linii pod spodem. Bez długiego akapitu wyjaśniającego (maks. „Widok odświeży się sam.”).
+- „Ponów” tylko po zawieszeniu/błędzie. Po zakończeniu daty „Pobrano” i „ostatnia aktualizacja” zmieniają się na nowe, a status znika.
