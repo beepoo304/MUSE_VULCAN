@@ -101,3 +101,8 @@ Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
 - Zsynchronizowano aktualny kod wszystkich 5 paneli do `code/` (klient, serwer, migracje, DATA-PLAN), w tym poprawkę mrugania.
 - Bez haseł, kluczy uczniów (placeholder `{{KLUCZ_UCZNIA}}`), baz `app.db`, buildów i `node_modules`.
 - Gotowe do odtworzenia 1:1 na telefonie Eli (panel `Ela osobisty`, tylko odczyt).
+
+## 2026-12-11 — deduplikacja powiadomień
+
+- Naprawiono duplikaty powiadomień w wątku „Powiadomienia eduVulcan”: rejestr `notifiedKeys` ze stabilnymi kluczami zmian w jedynym pliku stanu monitoringu, zapis klucza przed zgłoszeniem, jeden kanał wysyłki (raport końcowy zadania, bez dodatkowej wysyłki przez agenta).
+- Starsza migawka panelu nie oznacza już „nowej” zmiany; decyduje brak klucza w rejestrze.

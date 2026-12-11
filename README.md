@@ -38,6 +38,15 @@ Ustaw monitoring w tle niezależnie od telefonu użytkownika. Używaj zalogowane
 
 Powiadomienia tylko o zmianach: wejście/wyjście Bartka, nowa wiadomość, nowa ocena, nieobecność/spóźnienie, nowe zadanie/sprawdzian/kartkówka, zmiana w planie, wysłana odpowiedź, błąd. Bez okresowych podsumowań, bez powielania, krótko tekstem, bez głosówek i bez zbędnych komentarzy. Gdy nic się nie zmieniło i kolejki puste — cisza.
 
+### Deduplikacja powiadomień (ta sama zmiana tylko raz)
+
+- Monitoring trzyma rejestr `notifiedKeys` w jedynym pliku stanu (`hidden_files/state.json` celu monitoringu); starych plików stanu nie używa.
+- Każda zmiana ma stabilny klucz, np. `bartek-exit-2026-12-11-14:22`, `zoska-grade-2026-12-11-hiszpanski-33-poprawa`, `ela-msg-2026-12-11-14:46-grecka-otremba-informacje`.
+- Klucz już w rejestrze = zmiana zgłoszona: nie powiadamiać ponownie, nawet gdy migawka panelu jest starsza. Nowe klucze zapisać do rejestru przed zgłoszeniem.
+- Jeden kanał wysyłki: powiadomienie tylko w raporcie końcowym zadania, dostawa kieruje je do wątku powiadomień. Agent nie wysyła go dodatkowo sam — to był powód duplikatów.
+- Korekta zgłoszonej zmiany to nowy klucz z dopiskiem `-korekta`, zgłaszana raz.
+
+
 Rozwiązania oszczędne tokenowo: skrypty w tle bez modelu tam, gdzie się da; model głównie przy zmianie/alarmie. Przy długiej pracy raportuj postęp/procent.
 
 ## Kolejki paneli rodzicielskich
