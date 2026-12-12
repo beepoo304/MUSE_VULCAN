@@ -1,6 +1,11 @@
 # Historia zmian
 
 Wszystkie wpisy po polsku. Data: 2026-12-11, o ile nie zaznaczono inaczej.
+## 2026-12-12 — wyczerpująca instrukcja instalacji u Anny
+
+- Dodano `docs/INSTALACJA-2026-12-12.md`: instalacja krok po kroku, bez decyzji dla agenta, z fazami, procentami, obowiązkowymi kluczami uczniów, średnimi pobieranymi z eduVulcan i listą weryfikacji na żywo (w tym badge średnich w planie) przed zgłoszeniem gotowości.
+- README linkuje do instrukcji na górze.
+
 
 ## 2026-12-11 — wersja początkowa paneli eduVulcan
 

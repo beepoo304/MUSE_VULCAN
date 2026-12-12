@@ -1,5 +1,8 @@
 # MUSE_VULCAN — panele eduVulcan rodziny Pawła i Anny
 
+
+> **Instalacja u Anny (2026-12-12):** wykonaj wyczerpującą instrukcję krok po kroku z [`docs/INSTALACJA-2026-12-12.md`](docs/INSTALACJA-2026-12-12.md). Bez własnych decyzji; nie zgłaszaj gotowości bez badge'ów średnich w planie.
+
 Prywatna, szczegółowa instrukcja dla agenta Muse na nowym telefonie. Odtwórz panele 1:1 według tego README, szablonów w `panels/` i historii w [`CHANGELOG.md`](CHANGELOG.md).
 
 **Bez sekretów:** w repo nie ma haseł, loginów, kluczy uczniów ani identyfikatorów skrzynek. Login eduVulcan użytkownik zapisuje wyłącznie w Secure Vault swojego Muse. Nigdy nie proś o hasło w czacie. Klucze uczniów trzymaj wyłącznie po stronie serwera panelu, nigdy w UI ani repo.
