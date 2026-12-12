@@ -14,6 +14,22 @@ Agent instalujący panele **musi** przy instalacji:
 2. Wpisać klucz **wyłącznie po stronie serwera** danego panelu, zastępując placeholder `{{KLUCZ_UCZNIA}}` (w `code/*/server/src/actions.ts`).
 3. **Nigdy** nie wpisywać kluczy do tego repo, do UI panelu ani do pamięci długoterminowej i nie commitować ich na GitHub.
 
+## Instalacja u Anny — krok po kroku, bez własnych decyzji
+
+Wykonaj dokładnie w tej kolejności. Niczego nie upraszczaj, nie projektuj od nowa i nie zastępuj kodu własną wersją.
+
+1. Utwórz tylko 3 panele rodzicielskie: `Bartek`, `Ela`, `Zośka`. Nie twórz paneli osobistych.
+2. Dla każdego panelu skopiuj kod 1:1 z repo: Bartek z `code/bartek/`, Ela z `code/ela/`, Zośka z `code/zoska/` — klient, serwer, migracje, `space.json`, `package.json`, DATA-PLAN. Jedyna dozwolona zmiana w kodzie: placeholder `{{KLUCZ_UCZNIA}}` zamień na klucz tego dziecka, wyłącznie po stronie serwera; oraz `{{SPACE_DEPS}}` na lokalną ścieżkę zależności scaffoldingu. Żadnych innych zmian, skrótów ani „ulepszeń”.
+3. Login eduVulcan zapisz tylko w Secure Vault Anny. Nie proś o hasło w czacie. Tenant: `katowice`. Jeden login opiekuna obejmuje troje dzieci.
+4. Klucze uczniów są obowiązkowe, osobny dla każdego dziecka. Ustal je z zalogowanej sesji (`api/Context`) albo poproś Annę. Bez klucza panel nie działa — to nie jest opcjonalne.
+5. Zaloguj się do eduVulcan sesją przeglądarki. Pobierz pierwsze dane każdego dziecka i zapisz pełną migawkę. Komunikat „wymagane zalogowanie” przed pierwszym zapisem znaczy brak migawki, nie błąd logowania — nie loguj ponownie, dokończ pobieranie i zapis.
+6. Średnie pobieraj z eduVulcan, nigdy nie licz sam. Ela: skala 1–6. Zośka: punkty 0–100, średnia ważona w punktach, nigdy nie przeliczaj na 1–6. Średnie muszą trafić do migawki (sekcja średnich przedmiotów), inaczej plan nie pokaże badge'ów.
+7. Odświeżanie: tylko nagłówki wiadomości; treść tylko po ikonce odśwież w widoku wiadomości. Odświeżanie startuje od razu po kliknięciu i ma priorytet przed monitoringiem. Limit pobierania 90 s, potem zapis częściowy (`savePartialSnapshot`), bez kasowania reszty migawki.
+8. Ustaw monitoring: Bartek co 5 min w godzinach przedszkola; wiadomości co ok. 15 min; oceny/zadania/sprawdziany/plan co ok. 30 min; frekwencja Eli i Zośki osobno — dwa sprawdzenia co 5 min od początku każdej lekcji, potem cisza.
+9. Powiadomienia tylko o zmianach, każda zmiana raz (rejestr `notifiedKeys`), krótko tekstem po polsku, jedna pozycja w linijce, w osobnym wątku „Powiadomienia eduVulcan”. Bez duplikatów i bez podsumowań okresowych.
+10. Weryfikacja przed zgłoszeniem „gotowe” — sprawdź na żywo każdy panel: Bartek pokazuje wejście/wyjście i wiadomości z datami; Ela i Zośka pokazują frekwencję, wiadomości, plan, oceny, zadania. W planie Eli i Zośki przy lekcjach są kolorowe badge średnich w prawej kolumnie, w jednej linii, bez napisu „śr.”. Jeśli badge'ów brak: przyczyna jest w danych — sprawdź, czy migawka zawiera średnie i czy zapis był pełny; pobierz średnie z eduVulcan i zapisz ponownie. Nie zgłaszaj gotowości bez badge'ów.
+11. Raport końcowy krótko: co działa, co nie, przyczyna. Bez kart i screenów.
+
 ## Kto co dostaje
 
 - **Anna (mama) i Paweł (tata):** panele rodzicielskie `Bartek`, `Ela`, `Zośka`.
